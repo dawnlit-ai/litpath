@@ -1,27 +1,30 @@
 import { resolve } from 'node:path';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import {
+    agentEnv,
     type AgentHarness,
     type AgentModel,
     CLAUDE_NOT_INSTALLED,
+    claudeStreamReader,
     clock,
     holdUsage,
     sdkExecutable,
     usageHeldUntil,
     usageLimit,
     waitForUsage,
-    withToolPath,
 } from '@dawnlit/agent-harness';
 import type { ModelOption } from '@shared/ipc';
-import { type LiveText, now, truncate } from '@shared/trace';
+import { now, truncate } from '@shared/trace';
 import { errorMessage } from '@shared/util';
+import { blockEvent, liveBlock } from './agentTrace';
 import { folderHook, writeRules } from './folderPolicy';
 import type { AgentBackend, AgentHost, AgentMcpServer, AgentRunRequest, AgentRunResult } from './types';
 
 /**
  * Claude through the Claude Agent SDK, and so the one mapping from the SDK's
- * message stream onto a pass's trace events. Where Claude Code is installed, and
- * its models, sign-in and usage, are asked through the agent harness.
+ * messages, as the agent harness reads them, onto a pass's trace events. Where
+ * Claude Code is installed, and its models, sign-in and usage, are asked through
+ * the harness too.
  */
 
 /** A model the Claude login offers, as the model lists show it. */
@@ -34,59 +37,6 @@ function claudeOption(model: AgentModel): ModelOption {
         description: model.description ?? '',
         effortLevels: model.efforts,
     };
-}
-
-/** Content blocks arrive as a loose union; read them structurally. */
-interface LooseBlock {
-    type: string;
-    id?: string;
-    text?: string;
-    thinking?: string;
-    name?: string;
-    input?: unknown;
-    content?: unknown;
-    is_error?: boolean;
-    tool_use_id?: string;
-}
-
-function blocksOf(message: unknown): LooseBlock[] {
-    const content = (message as { content?: unknown } | undefined)?.content;
-    return Array.isArray(content) ? (content as LooseBlock[]) : [];
-}
-
-/** One Messages API streaming event, read structurally like the blocks above. */
-interface LooseStreamEvent {
-    type: string;
-    content_block?: LooseBlock;
-    delta?: { type: string; text?: string; thinking?: string; partial_json?: string };
-}
-
-/** The block a `content_block_start` opens, as it will be traced once whole. Null for one with nothing to show. */
-function liveBlock(block: LooseBlock | undefined): LiveText | null {
-    switch (block?.type) {
-        case 'text':
-            return {type: 'assistant', label: '', text: ''};
-        case 'thinking':
-            return {type: 'thinking', label: 'thinking', text: ''};
-        case 'tool_use':
-            return {type: 'tool-call', label: block.name ?? 'tool', text: ''};
-        default:
-            return null;
-    }
-}
-
-function renderToolResult(block: LooseBlock): string {
-    const {content} = block;
-    if (typeof content === 'string') return content;
-    if (Array.isArray(content)) {
-        return content
-            .map((part) => {
-                const p = part as { type?: string; text?: string };
-                return p.type === 'text' ? (p.text ?? '') : `[${p.type ?? 'block'}]`;
-            })
-            .join('\n');
-    }
-    return JSON.stringify(content ?? null);
 }
 
 /**
@@ -143,8 +93,6 @@ async function runClaude(harness: AgentHarness, host: AgentHost, request: AgentR
     // should not pay for it.
     const {query} = await import('@anthropic-ai/claude-agent-sdk');
 
-    /** Tool name by tool_use id, so a result can name the call it answers. */
-    const toolNames = new Map<string, string>();
     const repeatable = new Set([...REPEATABLE_TOOLS, ...(request.repeatableTools ?? [])]);
 
     let executable: string;
@@ -165,8 +113,10 @@ async function runClaude(harness: AgentHarness, host: AgentHost, request: AgentR
         // machine's Claude Code config and behave differently on another desktop.
         strictMcpConfig: true,
         mcpServers,
-        // Claude Code finds each server's command on its own PATH, and the server inherits it.
-        env: withToolPath(process.env),
+        // Without a parent Claude Code session's variables, which would tell the CLI it
+        // runs inside that session, and with the tool folders on the PATH, where Claude
+        // Code finds each server's command and the server inherits it.
+        env: agentEnv(),
         // A background run has no prompting surface, so anything not pre-approved
         // is denied rather than left hanging.
         permissionMode: 'dontAsk',
@@ -218,95 +168,61 @@ async function runClaude(harness: AgentHarness, host: AgentHost, request: AgentR
     });
 
     const attempt = async (): Promise<Attempt> => {
+        const reader = claudeStreamReader();
+        const live = liveBlock(request.onLive);
         let structured: unknown;
         let error: string | undefined;
         let acted = false;
-        let live = null as LiveText | null;
         try {
             for await (const message of query({prompt: request.prompt, options})) {
-                if (message.type === 'stream_event') {
-                    // A subagent's blocks would interleave with this run's own.
-                    if (message.parent_tool_use_id) continue;
-                    const event = message.event as LooseStreamEvent;
-                    if (event.type === 'content_block_start') {
-                        live = liveBlock(event.content_block);
-                    } else if (event.type === 'content_block_delta' && live) {
-                        const {delta} = event;
-                        // A thinking block's signature arrives as a delta too, with none of these.
-                        const more = delta?.text ?? delta?.thinking ?? delta?.partial_json;
-                        if (!more) continue;
-                        live = {...live, text: live.text + more};
-                        request.onLive?.(live);
-                    } else if (event.type === 'content_block_stop' && live) {
-                        // The whole block follows as an assistant message.
-                        live = null;
-                        request.onLive?.(null);
-                    }
-                    continue;
-                }
-
-                if (message.type === 'system' && message.subtype === 'init') {
-                    request.onEvent({
-                        at: now(),
-                        type: 'note',
-                        label: `Session ready — ${message.tools.length} tools, ${message.skills.length} skills`,
-                        detail: [
-                            `model: ${message.model}`,
-                            `cwd: ${message.cwd}`,
-                            `skills: ${message.skills.join(', ') || '(none)'}`,
-                            `mcp: ${message.mcp_servers.map((s) => `${s.name}=${s.status}`).join(', ') || '(none)'}`,
-                        ].join('\n'),
-                    });
-                    continue;
-                }
-
-                if (message.type === 'assistant') {
-                    for (const block of blocksOf(message.message)) {
-                        if (block.type === 'text' && block.text?.trim()) {
+                for (const event of reader.read(message)) {
+                    switch (event.type) {
+                        case 'init':
                             request.onEvent({
                                 at: now(),
-                                type: 'assistant',
-                                label: block.text.trim().slice(0, 160),
-                                detail: block.text
+                                type: 'note',
+                                label: `Session ready — ${event.tools?.length ?? 0} tools, ${event.skills?.length ?? 0} skills`,
+                                detail: [
+                                    `model: ${event.model}`,
+                                    `cwd: ${event.cwd}`,
+                                    `skills: ${event.skills?.join(', ') || '(none)'}`,
+                                    `mcp: ${event.mcpServers?.map((s) => `${s.name}=${s.status}`).join(', ') || '(none)'}`,
+                                ].join('\n'),
                             });
-                        } else if (block.type === 'thinking' && block.thinking?.trim()) {
-                            request.onEvent({at: now(), type: 'thinking', label: 'thinking', detail: block.thinking});
-                        } else if (block.type === 'tool_use') {
-                            const name = block.name ?? 'tool';
-                            // The answering result quotes this call's id, so the pair can be
-                            // labelled in the trace.
-                            if (block.id) toolNames.set(block.id, name);
-                            if (!repeatable.has(name)) acted = true;
+                            break;
+                        case 'delta':
+                            live.grow(event);
+                            break;
+                        case 'text':
+                        case 'thinking': {
+                            // Whole now, so it is traced rather than shown growing.
+                            live.clear();
+                            const traced = blockEvent(event);
+                            if (traced) request.onEvent(traced);
+                            break;
+                        }
+                        case 'tool-call':
+                            live.clear();
+                            if (!repeatable.has(event.call.name)) acted = true;
                             request.onEvent({
                                 at: now(),
                                 type: 'tool-call',
-                                label: name,
-                                detail: truncate(JSON.stringify(block.input ?? {}, null, 2)),
+                                label: event.call.name,
+                                detail: truncate(JSON.stringify(event.call.input, null, 2)),
                             });
-                        }
-                    }
-                    continue;
-                }
-
-                if (message.type === 'user') {
-                    for (const block of blocksOf(message.message)) {
-                        if (block.type !== 'tool_result') continue;
-                        const name = (block.tool_use_id && toolNames.get(block.tool_use_id)) || 'tool';
-                        request.onEvent({
-                            at: now(),
-                            type: 'tool-result',
-                            label: `${name} → ${block.is_error ? 'error' : 'ok'}`,
-                            detail: truncate(renderToolResult(block)),
-                        });
-                    }
-                    continue;
-                }
-
-                if (message.type === 'result') {
-                    if (message.subtype === 'success') {
-                        structured = message.structured_output;
-                    } else {
-                        error = `Claude ended with "${message.subtype}"`;
+                            break;
+                        case 'tool-result':
+                            request.onEvent({
+                                at: now(),
+                                type: 'tool-result',
+                                label: `${event.call.name} → ${event.isError ? 'error' : 'ok'}`,
+                                detail: truncate(event.output),
+                            });
+                            break;
+                        case 'result':
+                            if (event.result.status === 'success') structured = event.result.structured;
+                            else error = `Claude ended with "${event.result.status}"`;
+                            break;
                     }
                 }
             }
@@ -316,7 +232,7 @@ async function runClaude(harness: AgentHarness, host: AgentHost, request: AgentR
             error = errorMessage(e);
         }
         // A block cut off mid-way never arrives whole.
-        if (live) request.onLive?.(null);
+        live.clear();
         return {structured, error, acted};
     };
 

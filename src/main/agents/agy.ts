@@ -1,22 +1,30 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+    agentEnv,
     type AgentHarness,
     type AgentModel,
+    type AgentResult,
+    type AgentToolCall,
+    agyHome,
     agyQuotaGroup,
+    agyRule,
+    agySettingsFile,
+    agyStreamReader,
     clock,
     type CommandOptions,
     type Exited,
+    pathSpellings,
     runCommand,
-    withToolPath,
 } from '@dawnlit/agent-harness';
 import { AGY_MODEL_PREFIX, isAgyModel } from '@shared/flow';
 import type { ModelOption } from '@shared/ipc';
 import { now, truncate } from '@shared/trace';
 import { errorMessage } from '@shared/util';
+import { blockEvent, liveBlock } from './agentTrace';
 import { serveOnLoopback } from './loopback';
 import { proxyServer } from './mcpProxy';
 import { unquoteKeys } from './quotedKeys';
@@ -44,7 +52,7 @@ const OUTAGE = /dial tcp|no such host|connection (?:refused|reset)|i\/o timeout|
 const QUOTA = /RESOURCE_EXHAUSTED|\b429\b|quota|rate.?limit|usage limit/i;
 
 interface Attempt {
-    result?: StreamLine['result'];
+    result?: AgentResult;
     exited?: Exited;
     spawnError?: NodeJS.ErrnoException;
     /** The rules an MCP call the hook let through would need in agy's settings. */
@@ -55,7 +63,7 @@ interface Attempt {
 
 /** Why an attempt failed for reasons outside the step, if it did: worth asking again. */
 function outageIn({result, exited, spawnError}: Attempt): string | null {
-    if (spawnError || result?.status === 'SUCCESS') return null;
+    if (spawnError || result?.ok) return null;
     const message = `${result?.error ?? ''} ${exited?.stderr ?? ''}`;
     // A used-up quota lasts hours, so asking again in seconds is no use.
     if (QUOTA.test(message)) return null;
@@ -64,7 +72,7 @@ function outageIn({result, exited, spawnError}: Attempt): string | null {
 }
 
 /** Where agy keeps the rules a headless run's MCP calls need. */
-const AGY_SETTINGS = '~/.gemini/antigravity-cli/settings.json';
+const AGY_SETTINGS = agySettingsFile();
 
 /** The plugin a run's servers arrive under: agy names each one `patchbay_<server>`. */
 const PLUGIN = 'patchbay';
@@ -141,8 +149,9 @@ function hookCommand(): string {
 
 /** Runs agy so that its hook finds this app's binary: agy and everything it starts inherit it. */
 function runAgyCommand(exe: string, args: string[], options: Omit<CommandOptions, 'env'> = {}): Promise<Exited> {
-    // agy finds each MCP server's command on its own PATH, and the server inherits it.
-    return runCommand(exe, args, {...options, env: withToolPath({...process.env, [HOOK_EXE_ENV]: process.execPath})});
+    // Without a parent Claude Code session's variables, and with the tool folders on
+    // the PATH, where agy finds each MCP server's command and the server inherits it.
+    return runCommand(exe, args, {...options, env: agentEnv({...process.env, [HOOK_EXE_ENV]: process.execPath})});
 }
 
 /** A model agy offers, as the model lists show it: stored as `agy:<id>`. */
@@ -260,48 +269,19 @@ function environmentNotes(servers: string[], skills: string[], follow: string[],
     ];
 }
 
-/** One line of `--output-format stream-json`, read structurally. */
-interface StreamLine {
-    event?: string;
-    init?: { model?: string; cwd?: string; tools?: string[] };
-    step_update?: {
-        step_index: number;
-        state: string;
-        step_type: string;
-        text_delta?: string;
-        tool_info?: {
-            name?: string;
-            parameters?: Record<string, unknown>;
-            output?: string;
-            error?: { message?: string };
-        };
-    };
-    result?: {
-        status?: string;
-        error?: string;
-        structured_output?: unknown;
-        duration_seconds?: number;
-        usage?: Record<string, number>;
-        denied_actions?: { action: string; display_name?: string }[];
-    };
-}
-
 /** A tool step as the trace names it: an MCP call by the Claude spelling the rest of the app uses. */
-function describeTool(info: NonNullable<NonNullable<StreamLine['step_update']>['tool_info']>): {
+function describeTool(call: AgentToolCall): {
     label: string;
     input: unknown;
     /** An MCP call's `server/tool`, as agy's rules and the hook's policy write it. */
     mcp?: string;
 } {
-    // agy adds these for its own UI.
-    const {toolAction: _a, toolSummary: _s, ...params} = info.parameters ?? {};
-    if (info.name === 'call_mcp_tool') {
-        const server = String(params.ServerName ?? '');
-        const tool = String(params.ToolName ?? '');
+    if (call.mcp) {
+        const {server, tool, args} = call.mcp;
         const bare = server.startsWith(`${PLUGIN}_`) ? server.slice(PLUGIN.length + 1) : server;
-        return {label: `mcp__${bare}__${tool}`, input: params.Arguments ?? {}, mcp: `${server}/${tool}`};
+        return {label: `mcp__${bare}__${tool}`, input: args, mcp: `${server}/${tool}`};
     }
-    return {label: info.name ?? 'tool', input: params};
+    return {label: call.name, input: call.input};
 }
 
 async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<AgentRunResult> {
@@ -358,16 +338,15 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
             : [...new Set([request.cwd, ...(request.additionalDirectories ?? [])])];
         // A Categorizer's one judgement reads nothing, so it is given no folder to read.
         const readable = request.tools?.length === 0 && serverNames.length === 0 ? [] : folders;
-        const agyHome = join(homedir(), '.gemini', 'antigravity-cli');
-        const roots = [workspace, ...readable, join(agyHome, 'mcp')];
+        const agyFiles = agyHome();
+        const roots = [workspace, ...readable, join(agyFiles, 'mcp')];
         const granted = mcpGrants(request.allowedTools, serverNames);
         const repeatable = mcpGrants(request.repeatableTools ?? [], serverNames);
 
         await mkdir(plugin, {recursive: true});
         const plugins = dirname(plugin);
-        /** Both spellings of a folder, where the temp folder is reached through a link. */
-        const spellings = (dirs: string[]): string[] =>
-            [...new Set(dirs.flatMap((r) => (existsSync(r) ? [r, realpathSync(r)] : [r])))];
+        /** Each spelling of each folder: through a link, or by a short name in full on Windows. */
+        const spellings = (dirs: string[]): string[] => [...new Set(dirs.flatMap(pathSpellings))];
         await writeFile(join(plugin, 'plugin.json'), JSON.stringify({name: PLUGIN}));
         await writeFile(join(plugin, 'mcp_config.json'), JSON.stringify({mcpServers: servers.config}));
         await writeFile(join(plugin, 'hook.cjs'), HOOK);
@@ -376,10 +355,10 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
             join(plugin, 'policy.json'),
             JSON.stringify({
                 workspace,
-                // agy may name a path by either spelling where the temp folder is a link.
+                // agy may name a path by any of its spellings.
                 roots: spellings(roots),
                 hidden: spellings([plugins]),
-                brain: join(agyHome, 'brain'),
+                brain: join(agyFiles, 'brain'),
                 read: readable.length > 0 || skills.length > 0 ? READ_TOOLS : [],
                 mcp: granted,
             }),
@@ -415,85 +394,69 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
 
         /** One run of agy, and what the trace needs from it. */
         const once = async (): Promise<Attempt> => {
-            const tools = new Map<number, ReturnType<typeof describeTool>>();
-            const texts = new Map<number, string>();
+            const reader = agyStreamReader();
+            const live = liveBlock(request.onLive);
             const attempt: Attempt = {grants: new Set(), acted: false};
 
-            const onLine = (raw: string): void => {
-                let line: StreamLine;
-                try {
-                    line = JSON.parse(raw) as StreamLine;
-                } catch {
-                    return;
-                }
-                if (line.event === 'init') {
-                    request.onEvent({
-                        at: now(),
-                        type: 'note',
-                        label: `Session ready — agy ${line.init?.model ?? model}, ${skills.length} skill(s), ${serverNames.length} MCP server(s)`,
-                        detail: [
-                            `workspace: ${workspace}`,
-                            `folders: ${readable.join(', ') || '(none)'}`,
-                            `skills: ${skills.join(', ') || '(none)'}`,
-                            `mcp: ${serverNames.map(agyServer).join(', ') || '(none)'}`,
-                        ].join('\n'),
-                    });
-                    return;
-                }
-                if (line.event === 'result') {
-                    attempt.result = line.result;
-                    return;
-                }
-                const step = line.step_update;
-                if (!step) return;
-                if (step.step_type === 'agent_response') {
-                    const text = (texts.get(step.step_index) ?? '') + (step.text_delta ?? '');
-                    texts.set(step.step_index, text);
-                    if (step.state !== 'DONE') {
-                        if (step.text_delta) request.onLive?.({type: 'assistant', label: '', text});
-                        return;
+            const onLine = (line: string): void => {
+                for (const event of reader.read(line)) {
+                    switch (event.type) {
+                        case 'init':
+                            request.onEvent({
+                                at: now(),
+                                type: 'note',
+                                label: `Session ready — agy ${event.model ?? model}, ${skills.length} skill(s), ${serverNames.length} MCP server(s)`,
+                                detail: [
+                                    `workspace: ${workspace}`,
+                                    `folders: ${readable.join(', ') || '(none)'}`,
+                                    `skills: ${skills.join(', ') || '(none)'}`,
+                                    `mcp: ${serverNames.map(agyServer).join(', ') || '(none)'}`,
+                                ].join('\n'),
+                            });
+                            break;
+                        case 'delta':
+                            live.grow(event);
+                            break;
+                        case 'text':
+                        case 'thinking': {
+                            live.clear();
+                            const traced = blockEvent(event);
+                            if (traced) request.onEvent(traced);
+                            break;
+                        }
+                        case 'tool-call': {
+                            const tool = describeTool(event.call);
+                            const {mcp} = event.call;
+                            // Only what the hook lets through can have run, or been refused by agy's settings.
+                            if (mcp && tool.mcp && (granted.includes(tool.mcp) || granted.includes(`${mcp.server}/*`))) {
+                                attempt.grants.add(agyRule.mcp(mcp.server, mcp.tool));
+                                if (!repeatable.includes(tool.mcp)) attempt.acted = true;
+                            }
+                            request.onEvent({
+                                at: now(),
+                                type: 'tool-call',
+                                label: tool.label,
+                                detail: truncate(JSON.stringify(tool.input, null, 2)),
+                            });
+                            break;
+                        }
+                        case 'tool-result': {
+                            const tool = describeTool(event.call);
+                            // An MCP call agy's settings refused ends done, but with nothing to show for it.
+                            // A file read ends done with none too, when the file went to the model as a PDF or an image.
+                            const outcome = event.isError ? 'error' : event.output || !tool.mcp ? 'ok' : 'no result';
+                            request.onEvent({
+                                at: now(),
+                                type: 'tool-result',
+                                label: `${tool.label} → ${outcome}`,
+                                detail: truncate(event.output),
+                            });
+                            break;
+                        }
+                        case 'result':
+                            attempt.result = event.result;
+                            break;
                     }
-                    request.onLive?.(null);
-                    if (text.trim()) {
-                        request.onEvent({
-                            at: now(),
-                            type: 'assistant',
-                            label: text.trim().slice(0, 160),
-                            detail: text
-                        });
-                    }
-                    return;
-                }
-                if (step.step_type !== 'tool' || !step.tool_info) return;
-                if (!tools.has(step.step_index)) {
-                    const tool = describeTool(step.tool_info);
-                    tools.set(step.step_index, tool);
-                    // Only what the hook lets through can have run, or been refused by agy's settings.
-                    const server = tool.mcp?.split('/')[0];
-                    if (tool.mcp && (granted.includes(tool.mcp) || granted.includes(`${server}/*`))) {
-                        attempt.grants.add(`mcp(${tool.mcp})`);
-                        if (!repeatable.includes(tool.mcp)) attempt.acted = true;
-                    }
-                    request.onEvent({
-                        at: now(),
-                        type: 'tool-call',
-                        label: tool.label,
-                        detail: truncate(JSON.stringify(tool.input, null, 2)),
-                    });
-                }
-                if (step.state === 'DONE' || step.state === 'ERROR') {
-                    const tool = tools.get(step.step_index);
-                    const failed = step.state === 'ERROR';
-                    const output = failed ? step.tool_info.error?.message : step.tool_info.output;
-                    // An MCP call agy's settings refused ends done, but with nothing to show for it.
-                    // A file read ends done with none too, when the file went to the model as a PDF or an image.
-                    const outcome = failed ? 'error' : output || !tool?.mcp ? 'ok' : 'no result';
-                    request.onEvent({
-                        at: now(),
-                        type: 'tool-result',
-                        label: `${tool?.label ?? 'tool'} → ${outcome}`,
-                        detail: truncate(output ?? ''),
-                    });
                 }
             };
 
@@ -508,7 +471,7 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
                 attempt.spawnError = e as NodeJS.ErrnoException;
             }
             // A reply cut off mid-way never arrives whole.
-            request.onLive?.(null);
+            live.clear();
             return attempt;
         };
 
@@ -534,7 +497,7 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
             if (attempt.spawnError?.code === 'ENOENT') unavailable = `agy is not installed, or not at ${exe}`;
             else if (outage) unavailable = `agy could not be reached (${outage})`;
             // A run agy finished failed on the step's own account.
-            else if (!attempt.spawnError && attempt.result?.status !== 'SUCCESS') unavailable = await usedUp(attempt);
+            else if (!attempt.spawnError && !attempt.result?.ok) unavailable = await usedUp(attempt);
             return unavailable ? {...result, unavailable} : result;
         }
 
@@ -560,25 +523,25 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
             request.onEvent({
                 at: now(),
                 type: 'note',
-                label: `agy ${shown} finished in ${result.duration_seconds?.toFixed(1) ?? '?'}s`,
+                label: `agy ${shown} finished in ${result.durationMs === undefined ? '?' : (result.durationMs / 1000).toFixed(1)}s`,
                 detail: `input tokens: ${usage.input_tokens ?? '?'}, output: ${usage.output_tokens ?? '?'}, thinking: ${usage.thinking_tokens ?? '?'}`,
             });
 
             // The hook allowed these, so it was agy's own settings that refused one.
-            if (result.denied_actions?.some((d) => d.action === 'mcp')) {
+            if (result.denied.some((d) => d.action === 'mcp')) {
                 const rules = [...grants].map((g) => `"${g}"`).join(', ');
                 return fail(
                     `agy's own settings refused an MCP tool this step needs. Add ${rules || 'a rule for each tool it calls'} ` +
                     `to permissions.allow in ${AGY_SETTINGS}.`,
                 );
             }
-            if (result.status !== 'SUCCESS' || exited?.code !== 0) {
+            if (!result.ok || exited?.code !== 0) {
                 return fail(`agy ended with ${result.status ?? `exit ${exited?.code}`}: ${result.error ?? exited?.stderr.trim()}`);
             }
-            if (request.jsonSchema && result.structured_output === undefined) {
+            if (request.jsonSchema && result.structured === undefined) {
                 return fail('agy returned no structured output for the requested schema.');
             }
-            const {value: structured, unquoted} = unquoteKeys(result.structured_output);
+            const {value: structured, unquoted} = unquoteKeys(result.structured);
             if (unquoted.length > 0) {
                 request.onEvent({
                     at: now(),
