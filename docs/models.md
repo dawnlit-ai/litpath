@@ -1,7 +1,7 @@
 # Models and agents
 
-Patchbay runs your nodes on agents you install yourself: Claude Code, the Antigravity CLI (`agy`), or both. Neither
-is required — Patchbay opens and you can build flows without them — but a Categorizer, Extractor or Processor runs on
+LitPath runs your nodes on agents you install yourself: Claude Code, the Antigravity CLI (`agy`), or both. Neither
+is required — LitPath opens and you can build flows without them — but a Categorizer, Extractor or Processor runs on
 one, so installing at least one is recommended. A Categorizer can also run on [Jev](#jev), TypeSafe AI's model, with
 an API key. **Settings → Agents** shows each one's version, whether it is signed in, and how much of its plan's 5-hour
 and weekly limits it has used.
@@ -38,7 +38,7 @@ no longer be added.
 ## Claude Code
 
 Install [Claude Code](https://code.claude.com/docs/en/setup) and sign in, with a Claude account or an Anthropic API
-key. Patchbay does not include it: it drives Claude through the Claude Agent SDK, which runs the `claude` installed on
+key. LitPath does not include it: it drives Claude through the Claude Agent SDK, which runs the `claude` installed on
 your computer — found where Claude Code's installers put it or on the PATH, or at the path set under
 **Settings → Agents** — and reuses its login.
 
@@ -65,14 +65,14 @@ calls an MCP tool only when its own settings allow it, so **each tool a node use
 `permissions.allow` in `~/.gemini/antigravity-cli/settings.json`:
 
 ```
-mcp(patchbay_<server>/<tool>)
+mcp(litpath_<server>/<tool>)
 ```
 
 A run that is refused one says which rules to add. agy reads the folders a Processor ticks, but writes in none, so a
 Processor that runs commands, writes in a folder, or still reads and writes files anywhere cannot run on agy.
 
 Gemini 4 sometimes writes a key with a space or a stop in it with quotes kept inside the name — `"B/L NO."` or
-`'B/L NO.'` for `B/L NO.` — in an object whose keys a schema leaves open. Patchbay takes those quotes off in the node's result, and in
+`'B/L NO.'` for `B/L NO.` — in an object whose keys a schema leaves open. LitPath takes those quotes off in the node's result, and in
 every MCP tool call: it runs the node's servers itself and serves each to agy through a proxy that unquotes the keys
 before the tool reads them. The trace notes each time it did.
 
@@ -85,7 +85,7 @@ and it spends neither Claude's nor agy's limits, which leaves them to the Proces
 
 It is off until you switch it on under **Settings → Agents**, since each email a Categorizer sorts on it is sent to
 TypeSafe AI. Give it an API key there — kept encrypted on this computer and never shown again — or set
-`TYPESAFE_AI_API_KEY` in Patchbay's environment. Its models join a Categorizer's list marked *· jev*: `jev-latest`,
+`TYPESAFE_AI_API_KEY` in LitPath's environment. Its models join a Categorizer's list marked *· jev*: `jev-latest`,
 which moves to each new release, and `jev-preview`. TypeSafe lists no versions, so a version seen answering —
 `jev-1.14.0`, say — joins the list once it has, for a node to be pinned to.
 

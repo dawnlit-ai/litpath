@@ -11,7 +11,7 @@ export const TEXT_SIZES = [80, 100, 120, 140, 160] as const;
 
 export type TextSize = (typeof TEXT_SIZES)[number];
 
-const KEY = 'patchbay.textSize';
+const KEY = 'litpath.textSize';
 
 /** 100% unless the user has chosen otherwise. A size no longer offered, such as 110, reads as the nearest one that is. */
 export function readTextSize(): TextSize {

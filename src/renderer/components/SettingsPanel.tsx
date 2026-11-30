@@ -59,7 +59,7 @@ type Page = 'agents' | 'runs' | 'folders' | 'agent' | 'appearance' | 'tray' | 'u
 
 const ON_MAC = window.navigator.userAgent.includes('Mac');
 
-/** Where Patchbay's icon sits on this computer: the system tray, or a Mac's menu bar. */
+/** Where LitPath's icon sits on this computer: the system tray, or a Mac's menu bar. */
 const TRAY = trayPlace(ON_MAC);
 
 const PAGES: { id: Page; label: string }[] = [
@@ -90,7 +90,7 @@ const WINDOW_LABELS: Record<WindowKind, { label: string; subject: string; descri
     welcome: {
         label: 'Start page',
         subject: 'The start page',
-        description: 'The list of flows, shown when Patchbay starts.'
+        description: 'The list of flows, shown when LitPath starts.'
     },
     settings: {label: 'Settings', subject: 'This window', description: 'This window.'},
 };
@@ -172,13 +172,13 @@ function updateLine(status: UpdateStatus): string {
         case 'unavailable':
             return status.detail ?? 'This copy cannot update itself.';
         case 'idle':
-            return 'Not checked yet: the first check runs shortly after Patchbay starts.';
+            return 'Not checked yet: the first check runs shortly after LitPath starts.';
         case 'checking':
             return 'Checking…';
         case 'downloading':
             return `Downloading ${status.available} — ${status.progress ?? 0}%`;
         case 'ready':
-            return `${status.available} is downloaded. Restart to use it, or it goes in the next time Patchbay starts.`;
+            return `${status.available} is downloaded. Restart to use it, or it goes in the next time LitPath starts.`;
         case 'current':
             return 'Up to date.';
         case 'failed':
@@ -198,11 +198,11 @@ const ACK_MS = 1800;
 
 /** What to paste into a terminal to point Claude Code or Antigravity at this install. */
 function claudeConnectCommand(status: AgentControlStatus): string {
-    return `claude mcp add --transport http patchbay ${status.url} --header "Authorization: Bearer ${status.token}"`;
+    return `claude mcp add --transport http litpath ${status.url} --header "Authorization: Bearer ${status.token}"`;
 }
 
 function agyConnectCommand(status: AgentControlStatus): string {
-    return `agy mcp add --header "Authorization: Bearer ${status.token}" patchbay ${status.url}`;
+    return `agy mcp add --header "Authorization: Bearer ${status.token}" litpath ${status.url}`;
 }
 
 /** An on/off setting. A button rather than a checkbox, so it reads as a switch to a screen reader too. */
@@ -314,7 +314,7 @@ const AGENT_EXECUTABLES: Partial<Record<AgentId, AgentExecutable>> = {
  */
 function executableHelp({program, more = ''}: AgentExecutable, set: boolean, found: string | null | undefined): string {
     if (set) return `Set here. Save it empty to go back to finding ${program} on this computer.${more}`;
-    if (found) return `Found on this computer. Edit it only if Patchbay should use another copy of ${program}.${more}`;
+    if (found) return `Found on this computer. Edit it only if LitPath should use another copy of ${program}.${more}`;
     if (found === null) return `Not found where ${program} installs itself, nor on the PATH. Edit it to say where it is.${more}`;
     return `Looking for ${program} on this computer…`;
 }
@@ -566,16 +566,16 @@ function ApiKeyRow({
             <Row
                 label="API key"
                 description={
-                    source === 'patchbay'
+                    source === 'litpath'
                         ? 'Set here, kept encrypted on this computer and never shown again.'
                         : source === 'environment'
-                            ? `Taken from ${variable} in Patchbay's environment. One set here comes first.`
-                            : `None yet. Set one here, or set ${variable} in Patchbay's environment.`
+                            ? `Taken from ${variable} in LitPath's environment. One set here comes first.`
+                            : `None yet. Set one here, or set ${variable} in LitPath's environment.`
                 }
                 control={
                     <>
-                        <button onClick={() => setAsking(true)}>{source === 'patchbay' ? 'Change…' : 'Set…'}</button>
-                        {source === 'patchbay' && (
+                        <button onClick={() => setAsking(true)}>{source === 'litpath' ? 'Change…' : 'Set…'}</button>
+                        {source === 'litpath' && (
                             <button className="danger" onClick={() => void save(null)}>
                                 Remove
                             </button>
@@ -596,13 +596,13 @@ function ApiKeyRow({
             />
             {asking && (
                 <SecretPrompt
-                    title={`${source === 'patchbay' ? 'Change' : 'Set'} the API key for ${AGENT_NAMES[agent]}`}
+                    title={`${source === 'litpath' ? 'Change' : 'Set'} the API key for ${AGENT_NAMES[agent]}`}
                     label="API key"
                     hint={
                         <>
                             Kept encrypted on this computer and sent to the agent with each question. It comes
                             before{' '}
-                            {variable} in Patchbay's environment, and Patchbay does not show it again.
+                            {variable} in LitPath's environment, and LitPath does not show it again.
                         </>
                     }
                     onCancel={() => setAsking(false)}
@@ -1140,7 +1140,7 @@ export function SettingsPanel({
                         {page === 'agent' && (
                             <>
                                 <PageHead title="Agent control">
-                                    Patchbay's own MCP server, for Claude Code or Antigravity to drive this app:
+                                    LitPath's own MCP server, for Claude Code or Antigravity to drive this app:
                                     read your flows, wire nodes, write skills and start test runs. It only listens
                                     on this computer, and every request has to carry the token.
                                 </PageHead>
@@ -1223,7 +1223,7 @@ export function SettingsPanel({
                                                 </div>
                                                 <pre className="conn-command">
                                                     <span className="cmd">claude mcp add</span>{' '}
-                                                    <span className="flag">--transport</span> http patchbay{' '}
+                                                    <span className="flag">--transport</span> http litpath{' '}
                                                     <span className="arg">{agentControl.url}</span>{' '}
                                                     <span className="flag">--header</span> "Authorization: Bearer{' '}
                                                     <span className="arg">
@@ -1244,7 +1244,7 @@ export function SettingsPanel({
                                                     <span className="arg">
                                                         {revealToken ? agentControl.token : '•'.repeat(16)}
                                                     </span>
-                                                    " patchbay <span className="arg">{agentControl.url}</span>
+                                                    " litpath <span className="arg">{agentControl.url}</span>
                                                 </pre>
                                                 <div className="conn-actions">
                                                     <button onClick={() => copy('url', agentControl.url)}>
@@ -1268,8 +1268,8 @@ export function SettingsPanel({
                                 )}
 
                                 <p className="set-note">
-                                    Its tools arrive as <code>mcp__patchbay__*</code> in Claude Code and{' '}
-                                    <code>patchbay/*</code> in Antigravity. None of them reads a message from your
+                                    Its tools arrive as <code>mcp__litpath__*</code> in Claude Code and{' '}
+                                    <code>litpath/*</code> in Antigravity. None of them reads a message from your
                                     mailbox or sends mail: an agent picks an email to test against, and the run's own
                                     tools do the reading.
                                 </p>
@@ -1279,7 +1279,7 @@ export function SettingsPanel({
                         {page === 'updates' && (
                             <>
                                 <PageHead title="Updates">
-                                    Patchbay looks for a new version a little after it starts and every few hours
+                                    LitPath looks for a new version a little after it starts and every few hours
                                     after that, and downloads it in the background. Nothing changes until it restarts.
                                 </PageHead>
                                 <div className="set-group">
@@ -1327,7 +1327,7 @@ export function SettingsPanel({
                                         </div>
                                         <div className="conn-actions">
                                             <span>
-                                                Patchbay {updates.version} · {CHANNEL_LABELS[updates.channel]}
+                                                LitPath {updates.version} · {CHANNEL_LABELS[updates.channel]}
                                             </span>
                                             <span className="spacer"/>
                                             <button
@@ -1342,7 +1342,7 @@ export function SettingsPanel({
                                             </button>
                                             {updates.state === 'ready' && (
                                                 <button
-                                                    title="Patchbay closes, puts the new version in place and opens again"
+                                                    title="LitPath closes, puts the new version in place and opens again"
                                                     onClick={onRestartToUpdate}
                                                 >
                                                     Restart to update
@@ -1498,7 +1498,7 @@ export function SettingsPanel({
                         {page === 'tray' && (
                             <>
                                 <PageHead title={ON_MAC ? 'Menu bar' : 'System tray'}>
-                                    Patchbay is made to keep running out of the way. With its icon in the {TRAY}, it
+                                    LitPath is made to keep running out of the way. With its icon in the {TRAY}, it
                                     goes on watching the flows switched on, and finishing the runs under way, with no
                                     window open.
                                 </PageHead>
@@ -1508,9 +1508,9 @@ export function SettingsPanel({
                                         description={
                                             draft.runInTray
                                                 ? ON_MAC
-                                                    ? 'Closing the last window leaves Patchbay running, with its icon in the menu bar. Click the icon to open Patchbay again, see what it is watching, or quit it.'
-                                                    : 'Closing the last window leaves Patchbay running, with its icon in the system tray. Click the icon to open Patchbay again; right-click it to see what it is watching, or to quit.'
-                                                : `Closing the last window stops every flow being watched${ON_MAC ? '' : ', and quits Patchbay'}.`
+                                                    ? 'Closing the last window leaves LitPath running, with its icon in the menu bar. Click the icon to open LitPath again, see what it is watching, or quit it.'
+                                                    : 'Closing the last window leaves LitPath running, with its icon in the system tray. Click the icon to open LitPath again; right-click it to see what it is watching, or to quit.'
+                                                : `Closing the last window stops every flow being watched${ON_MAC ? '' : ', and quits LitPath'}.`
                                         }
                                         control={
                                             <Switch
@@ -1520,7 +1520,7 @@ export function SettingsPanel({
                                             />
                                         }
                                     />
-                                    {/* A Mac's Dock is where a minimised window belongs; ⌘H hides Patchbay there. */}
+                                    {/* A Mac's Dock is where a minimised window belongs; ⌘H hides LitPath there. */}
                                     {!ON_MAC && (
                                         <Row
                                             label="Minimise to the system tray"
@@ -1541,12 +1541,12 @@ export function SettingsPanel({
                                     )}
                                 </div>
                                 <p className="set-note">
-                                    The icon's dot says what Patchbay is doing: none while no flow is watched, green
+                                    The icon's dot says what LitPath is doing: none while no flow is watched, green
                                     while one is, and amber while a run is under way, waiting or under review.
                                     Quitting from its menu asks first while runs are in hand.
                                     {!ON_MAC &&
                                         ' Windows tucks a new icon behind the arrow at the end of the taskbar; drag it from there onto the taskbar to keep it in sight.'}{' '}
-                                    Opening Patchbay again while it runs brings its windows back, rather than starting
+                                    Opening LitPath again while it runs brings its windows back, rather than starting
                                     a second copy that would watch the same mailboxes twice.
                                 </p>
                             </>

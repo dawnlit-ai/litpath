@@ -7,7 +7,7 @@ import { seal, unseal } from './sealed';
 /**
  * The API keys of the agents reached with one rather than a CLI signed in on this
  * computer — Jev's — set in Settings and kept sealed in the app's data. Where none
- * is set, the agent's variable in Patchbay's environment stands in for it. The
+ * is set, the agent's variable in LitPath's environment stands in for it. The
  * windows are told where a key comes from, never what it is.
  */
 
@@ -36,13 +36,13 @@ function store(agent: AgentId, sealed: string | null): void {
 export async function setAgentKey(agent: AgentId, key: string | null): Promise<void> {
     const variable = variableFor(agent);
     const value = key?.trim() ?? '';
-    store(agent, value ? await seal(value, `Set ${variable} in Patchbay’s environment instead.`) : null);
+    store(agent, value ? await seal(value, `Set ${variable} in LitPath’s environment instead.`) : null);
 }
 
 /** Where the agent's key would come from now, without opening it. */
 export function agentKeySource(agent: AgentId): AgentKeySource {
     const variable = variableFor(agent);
-    if (typeof readAll()[agent] === 'string') return 'patchbay';
+    if (typeof readAll()[agent] === 'string') return 'litpath';
     return process.env[variable]?.trim() ? 'environment' : null;
 }
 
@@ -61,7 +61,7 @@ export async function agentKey(agent: AgentId): Promise<{ value: string; from: s
         }
         // The system has a newer key: sealed again under it, for next time.
         if (opened.reseal) store(agent, await seal(opened.value, ''));
-        return {value: opened.value, from: 'set in Patchbay'};
+        return {value: opened.value, from: 'set in LitPath'};
     }
     const fromEnvironment = process.env[variable]?.trim();
     return fromEnvironment ? {value: fromEnvironment, from: `from ${variable}`} : null;

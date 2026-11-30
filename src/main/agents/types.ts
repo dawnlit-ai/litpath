@@ -146,7 +146,7 @@ export interface AgentHost {
     agyExecutable(): string | undefined;
 
     /**
-     * Jev's API key, opened, and where it came from ("set in Patchbay"). Null when
+     * Jev's API key, opened, and where it came from ("set in LitPath"). Null when
      * there is none. Throws, saying why, when one is set but cannot be opened.
      */
     jevKey(): Promise<{ value: string; from: string } | null>;

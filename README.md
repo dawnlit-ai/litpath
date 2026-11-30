@@ -1,4 +1,4 @@
-# Patchbay
+# LitPath
 
 *A [Dawnlit](https://github.com/dawnlit-ai) project.*
 
@@ -48,27 +48,27 @@ never on a test run.
 ## Download
 
 **[dawnlit.com/download](https://dawnlit.com/download)** has the newest stable release and the newest nightly. Each
-[release](https://github.com/dawnlit-ai/patchbay/releases) here carries the same zips, one for each platform. There is
+[release](https://github.com/dawnlit-ai/litpath/releases) here carries the same zips, one for each platform. There is
 no installer.
 
 | Platform               | Zip                               |
 |------------------------|-----------------------------------|
-| Windows                | `Patchbay-win-x64-Portable.zip`   |
-| Windows on Arm         | `Patchbay-win-arm64-Portable.zip` |
-| Mac with Apple silicon | `Patchbay-osx-arm64-Portable.zip` |
-| Intel Mac              | `Patchbay-osx-x64-Portable.zip`   |
+| Windows                | `LitPath-win-x64-Portable.zip`   |
+| Windows on Arm         | `LitPath-win-arm64-Portable.zip` |
+| Mac with Apple silicon | `LitPath-osx-arm64-Portable.zip` |
+| Intel Mac              | `LitPath-osx-x64-Portable.zip`   |
 
-**Windows.** Unzip it somewhere you can write to — not Program Files — and open `Patchbay.exe`. The build is not
-signed, so the first time, SmartScreen says Windows *protected your PC*: **More info → Run anyway**. Removing Patchbay
+**Windows.** Unzip it somewhere you can write to — not Program Files — and open `LitPath.exe`. The build is not
+signed, so the first time, SmartScreen says Windows *protected your PC*: **More info → Run anyway**. Removing LitPath
 is deleting the folder.
 
-**Mac.** Unzip it, move `Patchbay.app` into Applications and open it. It is not signed by a certificate Apple vouches
+**Mac.** Unzip it, move `LitPath.app` into Applications and open it. It is not signed by a certificate Apple vouches
 for, so the first time, macOS says it cannot check it for malicious software: open **System Settings → Privacy &
-Security** and click **Open Anyway** beside Patchbay.
+Security** and click **Open Anyway** beside LitPath.
 
 Flows, and the skills and schemas they share, live in a **workspace** — a folder of yours, holding `flows/`,
-`skills/` and `schemas/`. Settings, runs and logs live in the app's data folder, `%APPDATA%\Patchbay\workspace` on
-Windows and `~/Library/Application Support/Patchbay/workspace` on a Mac. Updating or deleting the app leaves both where
+`skills/` and `schemas/`. Settings, runs and logs live in the app's data folder, `%APPDATA%\LitPath\workspace` on
+Windows and `~/Library/Application Support/LitPath/workspace` on a Mac. Updating or deleting the app leaves both where
 they are.
 
 A downloaded copy updates itself in the background; **Settings → Updates** says what it found and has **Restart to
@@ -77,16 +77,16 @@ changes to the `dev` branch.
 
 ## Requirements
 
-- **Windows or macOS with a desktop Outlook client.** Patchbay drives the real client over COM/AppleScript, not
+- **Windows or macOS with a desktop Outlook client.** LitPath drives the real client over COM/AppleScript, not
   Microsoft Graph — no app registration, no cloud permissions. macOS needs *legacy* Outlook.
 
 ## Recommended
 
-An agent to run your nodes on — one of these, or both. Neither is required: Patchbay opens and you can build flows
-without them, but a Categorizer, Extractor or Processor runs on one. Patchbay includes neither.
+An agent to run your nodes on — one of these, or both. Neither is required: LitPath opens and you can build flows
+without them, but a Categorizer, Extractor or Processor runs on one. LitPath includes neither.
 
 - **[Claude Code](https://code.claude.com/docs/en/setup), installed and signed in**, with a Claude account or an
-  Anthropic API key. Patchbay runs the `claude` on your computer and reuses its login.
+  Anthropic API key. LitPath runs the `claude` on your computer and reuses its login.
 - **The Antigravity CLI (`agy`)**, to run nodes on Gemini and the other models it offers. It needs a permission rule
   per tool — see [Models and agents](docs/models.md#agy).
 
@@ -107,11 +107,11 @@ Categorizers can also run on **Jev**, TypeSafe AI's model, with a TypeSafe API k
 5. When the path looks right, **Start watching**. Mail already in the folder is left alone — only new mail starts a
    run.
 
-Patchbay is made to keep running out of the way. Closing its last window leaves it in the system tray — the menu bar on
+LitPath is made to keep running out of the way. Closing its last window leaves it in the system tray — the menu bar on
 a Mac — still watching and finishing its runs. The dot on its icon says what it is doing: green while flows are
-watched, amber while a run is under way. On Windows a minimised window goes there too. Click the icon to open Patchbay
+watched, amber while a run is under way. On Windows a minimised window goes there too. Click the icon to open LitPath
 again; its menu quits it. **Settings → System tray** (**Menu bar** on a Mac) switches either off.
-Quitting stops every flow, and starting Patchbay again does not switch them back on: open each and **Start watching**
+Quitting stops every flow, and starting LitPath again does not switch them back on: open each and **Start watching**
 again.
 
 ## Documentation
@@ -120,13 +120,13 @@ again.
 - [Models and agents](docs/models.md) — fallback models, Claude Code, agy, Jev, and what runs cost
 - [Skills and tools](docs/skills.md) — the workspace's skill library, MCP servers, and the tools a run is handed
 - [Runs and the console](docs/runs.md) — what a run records, and what the app logs outside any run
-- [Letting an agent drive it](docs/agent-control.md) — Patchbay's own MCP server
+- [Letting an agent drive it](docs/agent-control.md) — LitPath's own MCP server
 - [Development](docs/development.md) — running from source, self-checks, architecture
 - [Releasing](docs/releasing.md) — the nightly and stable workflows, and signing
 
 ## Licence
 
-Copyright © 2026 Dawnlit. Patchbay is free software under the **GNU Affero General Public License**, version 3 or
+Copyright © 2026 Dawnlit. LitPath is free software under the **GNU Affero General Public License**, version 3 or
 (at your option) any later version, and comes with no warranty. See [LICENSE](LICENSE). The AGPL's network clause is
 the point of choosing it: anyone who runs a modified version of this app as a service has to offer its users the
 modified source.

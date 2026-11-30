@@ -51,7 +51,7 @@ interface Frame {
     maximizable?: boolean;
 }
 
-/** In development on Windows and Linux, give windows Patchbay's icon; packaged builds inherit it from the executable. */
+/** In development on Windows and Linux, give windows LitPath's icon; packaged builds inherit it from the executable. */
 function devWindowIcon(): string | undefined {
     if (app.isPackaged || process.platform === 'darwin') return undefined;
     const icon = join(app.getAppPath(), 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
@@ -65,7 +65,7 @@ function make(frame: Frame): BrowserWindow {
         // Matches the light theme's --bg, so launching does not flash a dark frame
         // before the renderer paints.
         backgroundColor: '#f4f6f9',
-        title: 'Patchbay',
+        title: 'LitPath',
         // The top bar draws the title and window buttons itself.
         frame: false,
         webPreferences: {
@@ -332,7 +332,7 @@ export function openFlows(): string[] {
 }
 
 /**
- * Bring Patchbay back, as its tray icon, the Dock and a second launch do: the
+ * Bring LitPath back, as its tray icon, the Dock and a second launch do: the
  * windows hidden in the tray, the one used last in front of the rest, or with
  * none hidden, the one used last, restored if minimised. With none open, the
  * start page.

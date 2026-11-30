@@ -1080,7 +1080,7 @@ export function Welcome(): JSX.Element {
                             </button>
                             <button
                                 className="wide"
-                                title="Saves its flows, skills, schemas, MCP server files and README as one zip to hand on. A file in .patchbay/export goes in place of its namesake."
+                                title="Saves its flows, skills, schemas, MCP server files and README as one zip to hand on. A file in .litpath/export goes in place of its namesake."
                                 onClick={() => void attempt(() => window.api.workspace.export())}
                             >
                                 ↑ Export workspace…
@@ -1480,7 +1480,7 @@ export function Welcome(): JSX.Element {
                                 {(mcpListing === null || workspace === undefined) && loading}
                                 {noServers && missingServers.length === 0 && workspace && (
                                     <div className="empty">
-                                        No MCP servers in {workspace.name} yet. Patchbay
+                                        No MCP servers in {workspace.name} yet. LitPath
                                         reads <code>.mcp.json</code>,{' '}
                                         <code>.vscode/mcp.json</code>, <code>.cursor/mcp.json</code> and{' '}
                                         <code>.gemini/settings.json</code> in the workspace folder. Servers you keep in
@@ -1597,7 +1597,7 @@ export function Welcome(): JSX.Element {
                                                                     {variable.source === 'set' && (
                                                                         <button
                                                                             className="compact"
-                                                                            title="Leave it to Patchbay’s environment, or the definition’s default"
+                                                                            title="Leave it to LitPath’s environment, or the definition’s default"
                                                                             onClick={() => void setSecret(server, variable, null)}
                                                                         >
                                                                             Clear

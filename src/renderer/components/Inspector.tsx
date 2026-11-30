@@ -101,7 +101,7 @@ function Legend({label, hint, info}: { label: string; hint?: ReactNode; info?: R
 }
 
 /** Which sections a person has opened or folded, by title, kept for every node and every window. */
-const FOLDS_KEY = 'patchbay.inspector.folds';
+const FOLDS_KEY = 'litpath.inspector.folds';
 
 function readFolds(): Record<string, boolean> {
     try {
@@ -453,7 +453,7 @@ function MonitorSection({on, onChange}: { on: boolean; onChange(on: boolean): vo
             title="AI monitor"
             open={false}
             summary={on ? 'reviews each run' : 'off'}
-            info="Once a run this trigger starts has ended, a model reads its whole trace against this flow and writes down what it would change: a category to reword, a port to wire, a skill's instruction to clarify. It has no tools, so it cannot touch the mailbox or the flow. Its findings show under the run and in the console, and are kept in the runs folder's monitor.jsonl, where an agent driving Patchbay reads them with list_monitor_notes. Each review is one more model call."
+            info="Once a run this trigger starts has ended, a model reads its whole trace against this flow and writes down what it would change: a category to reword, a port to wire, a skill's instruction to clarify. It has no tools, so it cannot touch the mailbox or the flow. Its findings show under the run and in the console, and are kept in the runs folder's monitor.jsonl, where an agent driving LitPath reads them with list_monitor_notes. Each review is one more model call."
         >
             <label className="check">
                 <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)}/>
@@ -1949,8 +1949,8 @@ function CreateEmailFields({
                 }
                 info={
                     fresh
-                        ? 'It only drafts: the email waits in Outlook’s Drafts for a person, or a Send node after it, to send. Patchbay keeps a record of each draft, so this node drafts one new email per email that reaches it: a later run leaves by Already drafted.'
-                        : 'It only drafts: the reply waits in Outlook’s Drafts for a person, or a Send node after it, to send. Patchbay keeps a record of each draft, so an email gets one reply from a flow, whichever of its Create email nodes a later run reaches: that one leaves by Already drafted. Which reply an email gets, if any, is decided before it, by a Switch.'
+                        ? 'It only drafts: the email waits in Outlook’s Drafts for a person, or a Send node after it, to send. LitPath keeps a record of each draft, so this node drafts one new email per email that reaches it: a later run leaves by Already drafted.'
+                        : 'It only drafts: the reply waits in Outlook’s Drafts for a person, or a Send node after it, to send. LitPath keeps a record of each draft, so an email gets one reply from a flow, whichever of its Create email nodes a later run reaches: that one leaves by Already drafted. Which reply an email gets, if any, is decided before it, by a Switch.'
                 }
             >
                 <Field label="Drafts">

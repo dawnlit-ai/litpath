@@ -74,8 +74,8 @@ function outageIn({result, exited, spawnError}: Attempt): string | null {
 /** Where agy keeps the rules a headless run's MCP calls need. */
 const AGY_SETTINGS = agySettingsFile();
 
-/** The plugin a run's servers arrive under: agy names each one `patchbay_<server>`. */
-const PLUGIN = 'patchbay';
+/** The plugin a run's servers arrive under: agy names each one `litpath_<server>`. */
+const PLUGIN = 'litpath';
 const agyServer = (server: string): string => `${PLUGIN}_${server}`;
 
 /**
@@ -130,7 +130,7 @@ process.stdout.write(JSON.stringify(reason ? { decision: "deny", reason } : { de
  * Where agy finds this app's binary to run the hook with: agy and everything it
  * starts inherit it.
  */
-const HOOK_EXE_ENV = 'PATCHBAY_HOOK_EXE';
+const HOOK_EXE_ENV = 'LITPATH_HOOK_EXE';
 
 /**
  * The hook's launcher on Windows. agy runs a hook through `cmd /c`, having escaped
@@ -316,7 +316,7 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
     }
     const exe: string = found;
 
-    const workspace = await mkdtemp(join(tmpdir(), 'patchbay-agy-'));
+    const workspace = await mkdtemp(join(tmpdir(), 'litpath-agy-'));
     const plugin = join(workspace, '.agents', 'plugins', PLUGIN);
     let servers: Awaited<ReturnType<typeof pluginServers>> | undefined;
     try {

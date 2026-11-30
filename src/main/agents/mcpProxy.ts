@@ -39,7 +39,7 @@ const lastLine = (said: string): string => said.trim().split('\n').at(-1)?.trim(
 async function connect(name: string, server: Exclude<AgentMcpServer, {
     type: 'sse'
 }>, defaultCwd: string): Promise<Client> {
-    const client = new Client({name: 'patchbay', version: '1.0.0'});
+    const client = new Client({name: 'litpath', version: '1.0.0'});
     let transport: Transport;
     let said = '';
     if (server.type === 'sdk') {

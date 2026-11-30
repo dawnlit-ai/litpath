@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type Theme = 'light' | 'dark';
 
-const KEY = 'patchbay.theme';
+const KEY = 'litpath.theme';
 
 /** Light unless the user has chosen otherwise. */
 export function readTheme(): Theme {

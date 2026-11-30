@@ -59,7 +59,7 @@ const SLOT_CHARS = 3_000;
 const EVENTS_KEPT = {first: 15, last: 35} as const;
 
 const INSTRUCTIONS = [
-    'You are the monitor for a Patchbay flow. Patchbay walks one email at a time through',
+    'You are the monitor for a LitPath flow. LitPath walks one email at a time through',
     'a graph of nodes drawn on a canvas: each node hands the email out of exactly one',
     'output port, and the run follows the one edge wired to that port. A Categorizer',
     'picks a branch by matching category descriptions written in prose; a Switch picks',
@@ -339,7 +339,7 @@ export async function reviewRun({run, flow, skip, signal, onUpdate}: ReviewReque
     const dropped = (): boolean => signal.aborted && signal.reason === DROPPED;
 
     // Indexed when the run ended, with the monitor still watching; the line follows
-    // it, so a review cut off by Patchbay closing reads as `reviewing` with none under way.
+    // it, so a review cut off by LitPath closing reads as `reviewing` with none under way.
     const write = (): void => {
         saveRun(run);
         reindexRun(run);

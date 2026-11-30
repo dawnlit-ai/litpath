@@ -40,11 +40,11 @@ import type { EmailEnvelope, Run } from '../src/shared/trace';
 const PORT = 8799;
 const TOKEN = 'mcpcheck-token';
 
-const data = mkdtempSync(join(tmpdir(), 'patchbay-mcpcheck-'));
+const data = mkdtempSync(join(tmpdir(), 'litpath-mcpcheck-'));
 app.setPath('userData', data);
 // Its own name, so the key the values set for servers are sealed with is its own
-// Keychain item ("Patchbay mcpcheck Safe Storage"), not the app's.
-app.setName('Patchbay mcpcheck');
+// Keychain item ("LitPath mcpcheck Safe Storage"), not the app's.
+app.setName('LitPath mcpcheck');
 
 let failures = 0;
 
@@ -141,7 +141,7 @@ async function main(): Promise<void> {
 
     // A new workspace is a folder of its own in the location, with a flows folder
     // and a starter skill, and becomes the open one.
-    const home = mkdtempSync(join(tmpdir(), 'patchbay-mcpcheck-home-'));
+    const home = mkdtempSync(join(tmpdir(), 'litpath-mcpcheck-home-'));
     const root = createWorkspace('Checked workspace', home).path;
     console.log('workspace:', root);
     check(
@@ -366,7 +366,7 @@ async function main(): Promise<void> {
     );
 
     // A skill is a folder, not a file: what sits beside SKILL.md has to come too.
-    const shelf = mkdtempSync(join(tmpdir(), 'patchbay-mcpcheck-skills-'));
+    const shelf = mkdtempSync(join(tmpdir(), 'litpath-mcpcheck-skills-'));
     for (const name of ['alpha', 'beta']) {
         mkdirSync(join(shelf, name, 'references'), {recursive: true});
         writeFileSync(
@@ -496,7 +496,7 @@ async function main(): Promise<void> {
     await call('delete_skill', {name: 'granting'});
 
     // Under Electron, rmSync follows a junction and empties its target.
-    const outside = mkdtempSync(join(tmpdir(), 'patchbay-mcpcheck-outside-'));
+    const outside = mkdtempSync(join(tmpdir(), 'litpath-mcpcheck-outside-'));
     writeFileSync(join(outside, 'keep.md'), 'Not the skill’s to delete.\n');
     await call('write_skill', {name: 'zeta', content: '---\nname: zeta\ndescription: Linked.\n---\n'});
     symlinkSync(outside, join(root, 'skills', 'zeta', 'shared'), 'junction');
@@ -897,7 +897,7 @@ async function main(): Promise<void> {
     rmSync(byHandFile);
 
     // A flow file from elsewhere is copied in, as a file of its own named after the flow.
-    const elsewhere = mkdtempSync(join(tmpdir(), 'patchbay-mcpcheck-elsewhere-'));
+    const elsewhere = mkdtempSync(join(tmpdir(), 'litpath-mcpcheck-elsewhere-'));
     const sent = join(elsewhere, 'sent.json');
     writeFileSync(
         sent,
@@ -959,7 +959,7 @@ async function main(): Promise<void> {
     const {watermarkFile} = await import('../src/main/paths');
     const mark = `${flowId}:${trigger}`;
     writeFileSync(watermarkFile(), JSON.stringify({[mark]: {seen: ['seen-before'], primed: true, keyedBy: 'entryId'}}));
-    const away = mkdtempSync(join(tmpdir(), 'patchbay-mcpcheck-away-'));
+    const away = mkdtempSync(join(tmpdir(), 'litpath-mcpcheck-away-'));
     openWorkspace(away);
     // Nothing is switched on, so it reads no mailbox: it only tidies the marks.
     await (watcher as unknown as { poll(): Promise<void> }).poll();
@@ -1013,7 +1013,7 @@ async function main(): Promise<void> {
     check('a README inside the flows folder is not the workspace’s', readReadme() === null);
     rmSync(join(root, 'flows', 'README.md'));
 
-    // An export is a zip of what Patchbay reads in the workspace, .patchbay/export in place of its namesakes, and the
+    // An export is a zip of what LitPath reads in the workspace, .litpath/export in place of its namesakes, and the
     // files a server it hands out starts — not the rest of a folder that may be a whole repository.
     const shared = createWorkspace('Shared out', home).path;
     const put = (path: string, text: string): void => {
@@ -1051,9 +1051,9 @@ async function main(): Promise<void> {
             },
         },
     });
-    put('.patchbay/export/.mcp.json', handedOut);
-    put('.patchbay/export/launch.cjs', 'require(installedCopy);\n');
-    put('.patchbay/export/Readme.md', '# For them\n');
+    put('.litpath/export/.mcp.json', handedOut);
+    put('.litpath/export/launch.cjs', 'require(installedCopy);\n');
+    put('.litpath/export/Readme.md', '# For them\n');
 
     /** Each file in a zip, by name, read back through its central directory and checked against its CRC. */
     const unzipped = (file: string): Map<string, { data: Buffer; mode: number }> => {
@@ -1093,9 +1093,9 @@ async function main(): Promise<void> {
             .every((path) => text(path) !== undefined),
     );
     check(
-        'a file in .patchbay/export goes in place of its namesake, whatever its case, or beside the rest',
+        'a file in .litpath/export goes in place of its namesake, whatever its case, or beside the rest',
         text('.mcp.json') === handedOut && text('Readme.md') === '# For them\n' && text('README.md') === undefined &&
-        text('launch.cjs') === 'require(installedCopy);\n' && !names.some((n) => n.includes('.patchbay')),
+        text('launch.cjs') === 'require(installedCopy);\n' && !names.some((n) => n.includes('.litpath')),
     );
     check(
         'a file a server it hands out starts goes too, a flag’s value and ${workspaceFolder} included',
@@ -1137,7 +1137,7 @@ async function main(): Promise<void> {
     check('the token is withheld', settings.includes('(withheld)') && !settings.includes(TOKEN));
 
     // Workspace MCP server auto-detection, precedence and trust.
-    process.env.PATCHBAY_MCPCHECK_TOKEN = TOKEN;
+    process.env.LITPATH_MCPCHECK_TOKEN = TOKEN;
     writeFileSync(
         join(root, '.mcp.json'),
         JSON.stringify({
@@ -1145,14 +1145,14 @@ async function main(): Promise<void> {
                 loopback: {
                     type: 'http',
                     url: `http://127.0.0.1:${PORT}/mcp`,
-                    headers: {Authorization: 'Bearer ${PATCHBAY_MCPCHECK_TOKEN:-none}'},
+                    headers: {Authorization: 'Bearer ${LITPATH_MCPCHECK_TOKEN:-none}'},
                 },
                 local: {
                     command: 'node',
-                    args: ['${workspaceFolder}/server.js', '${PATCHBAY_UNSET_DEFAULT:---ok}'],
+                    args: ['${workspaceFolder}/server.js', '${LITPATH_UNSET_DEFAULT:---ok}'],
                 },
                 email: {command: 'node', args: ['taken.js']},
-                missingEnv: {command: 'node', args: ['${PATCHBAY_NEVER_SET}']},
+                missingEnv: {command: 'node', args: ['${LITPATH_NEVER_SET}']},
             },
         }),
     );
@@ -1184,7 +1184,7 @@ async function main(): Promise<void> {
     check(
         'a variable with no value leaves the server to be allowed, saying which it is missing',
         byName('missingEnv')[0]?.state === 'new' &&
-        JSON.stringify(byName('missingEnv')[0]?.variables) === '[{"name":"PATCHBAY_NEVER_SET","source":"missing"}]',
+        JSON.stringify(byName('missingEnv')[0]?.variables) === '[{"name":"LITPATH_NEVER_SET","source":"missing"}]',
     );
     check('untrusted workspace servers are not usable until allowed', usableServers().size === 0);
     const beforeTrust = await client.callTool({name: 'list_server_tools', arguments: {server: 'loopback'}});
@@ -1254,7 +1254,7 @@ async function main(): Promise<void> {
                 remote: {
                     type: 'http',
                     url: `http://127.0.0.1:${PORT}/mcp`,
-                    headers: {Authorization: 'Bearer ${PATCHBAY_MCPCHECK_TOKEN}'},
+                    headers: {Authorization: 'Bearer ${LITPATH_MCPCHECK_TOKEN}'},
                 },
             },
         }),
@@ -1292,7 +1292,7 @@ async function main(): Promise<void> {
     // Values set for one server: sealed in the app's data, handed to that server
     // alone, ahead of the environment, and never listed.
     const {mcpSecretsFile} = await import('../src/main/paths');
-    delete process.env.PATCHBAY_MCPCHECK_VALUE;
+    delete process.env.LITPATH_MCPCHECK_VALUE;
     writeFileSync(
         join(root, '.mcp.json'),
         JSON.stringify({
@@ -1300,9 +1300,9 @@ async function main(): Promise<void> {
                 sealed: {
                     type: 'http',
                     url: `http://127.0.0.1:${PORT}/mcp`,
-                    headers: {Authorization: 'Bearer ${PATCHBAY_MCPCHECK_VALUE}'},
+                    headers: {Authorization: 'Bearer ${LITPATH_MCPCHECK_VALUE}'},
                 },
-                neighbour: {command: 'node', args: ['n.js', '${PATCHBAY_MCPCHECK_VALUE}']},
+                neighbour: {command: 'node', args: ['n.js', '${LITPATH_MCPCHECK_VALUE}']},
             },
         }),
     );
@@ -1320,7 +1320,7 @@ async function main(): Promise<void> {
     check(
         'an allowed server missing a value is not usable, and says which value and where to set it',
         !usableServers().has('sealed') &&
-        (await whyRefused('sealed')).includes('needs a value for PATCHBAY_MCPCHECK_VALUE') &&
+        (await whyRefused('sealed')).includes('needs a value for LITPATH_MCPCHECK_VALUE') &&
         (await whyRefused('sealed')).includes('MCP tab'),
     );
     check(
@@ -1330,7 +1330,7 @@ async function main(): Promise<void> {
     const refusedUnused = await setServerSecret('sealed', 'NOT_USED', 'x').then(() => false, () => true);
     check('a value its definition does not look up is refused', refusedUnused);
 
-    await setServerSecret('sealed', 'PATCHBAY_MCPCHECK_VALUE', TOKEN);
+    await setServerSecret('sealed', 'LITPATH_MCPCHECK_VALUE', TOKEN);
     await setServerSecret('prompted', 'input:api-key', 'mcpcheck-crm-key');
     const sealedFile = readFileSync(mcpSecretsFile(), 'utf8');
     check('a value set is sealed: the file in the app data holds none of it', !sealedFile.includes(TOKEN) && !sealedFile.includes('mcpcheck-crm-key'));
@@ -1355,7 +1355,7 @@ async function main(): Promise<void> {
     check('an ${input:…} is filled from the value set for it', prompted.type === 'stdio' && prompted.env?.KEY === 'mcpcheck-crm-key');
     check('get_settings does not give a value set for a server', !(await call('get_settings')).includes(TOKEN));
 
-    process.env.PATCHBAY_MCPCHECK_VALUE = 'from-the-environment';
+    process.env.LITPATH_MCPCHECK_VALUE = 'from-the-environment';
     const ahead = (await requireServer('sealed')).launch;
     const neighbour = (await requireServer('neighbour')).launch;
     check(
@@ -1364,7 +1364,7 @@ async function main(): Promise<void> {
         neighbour.type === 'stdio' && neighbour.args?.[1] === 'from-the-environment' &&
         variablesOf('neighbour')[0]?.source === 'environment',
     );
-    await setServerSecret('sealed', 'PATCHBAY_MCPCHECK_VALUE', null);
+    await setServerSecret('sealed', 'LITPATH_MCPCHECK_VALUE', null);
     const cleared = (await requireServer('sealed')).launch;
     check(
         'cleared, it is left to the environment, and leaves the file',
@@ -1372,7 +1372,7 @@ async function main(): Promise<void> {
         variablesOf('sealed')[0]?.source === 'environment' &&
         !readFileSync(mcpSecretsFile(), 'utf8').includes('"sealed"'),
     );
-    delete process.env.PATCHBAY_MCPCHECK_VALUE;
+    delete process.env.LITPATH_MCPCHECK_VALUE;
 
     // Opened from the Finder, the app has launchd's PATH: what starts a server —
     // the listing above, or the agent a run hands it to — gets the folders npx,

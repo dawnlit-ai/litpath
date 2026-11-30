@@ -12,13 +12,13 @@ import { offerApplicationsFolder } from './updates';
 // install or update, and expects it to do its part and exit.
 VelopackApp.build().run();
 
-// One Patchbay at a time: two would watch the same mailboxes, and draft and send
+// One LitPath at a time: two would watch the same mailboxes, and draft and send
 // from the same email twice. Opened again — easily done while it sits in the
 // tray — it brings the running one's windows back instead, and this one goes.
 if (app.requestSingleInstanceLock()) {
     start();
 } else {
-    console.info('Patchbay is already running, so its windows were brought back instead.');
+    console.info('LitPath is already running, so its windows were brought back instead.');
     app.quit();
 }
 
@@ -50,7 +50,7 @@ function start(): void {
         }
         // Nothing in the default menu applies to this app.
         Menu.setApplicationMenu(null);
-        log.info('app', `Patchbay ${app.getVersion()} started`, {
+        log.info('app', `LitPath ${app.getVersion()} started`, {
             detail: `data: ${dataRoot()}\nworkspace: ${currentWorkspace() ?? '(none open)'}`,
         });
         registerIpc();
@@ -73,7 +73,7 @@ function start(): void {
     });
 
     app.on('window-all-closed', () => {
-        // The tray icon keeps Patchbay running, watching and finishing its runs, until its menu quits it.
+        // The tray icon keeps LitPath running, watching and finishing its runs, until its menu quits it.
         if (getTray().holdOpen()) return;
         // No window, no poller and no agent server.
         getWatcher().stopAll();

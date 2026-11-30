@@ -65,7 +65,7 @@ export function getWatcher(): Watcher {
     return watcher;
 }
 
-/** The tray icon, which says what the watcher is doing and keeps Patchbay running with no window open. */
+/** The tray icon, which says what the watcher is doing and keeps LitPath running with no window open. */
 export function getTray(): TrayIcon {
     tray ??= new TrayIcon({status: () => getWatcher().status()});
     return tray;
@@ -229,7 +229,7 @@ function requireFlow(id: string): Flow {
 }
 
 const FLOW_FILTERS = [
-    {name: 'Patchbay flow', extensions: ['json']},
+    {name: 'LitPath flow', extensions: ['json']},
     {name: 'All files', extensions: ['*']},
 ];
 
@@ -237,7 +237,7 @@ export function registerIpc(): void {
     handle(
         IPC.about,
         (): AboutInfo => ({
-            name: 'Patchbay',
+            name: 'LitPath',
             version: app.getVersion(),
             developer: 'Dawnlit',
             license: 'AGPL-3.0-or-later',

@@ -19,8 +19,8 @@ npm start
 
 A copy run from source does not update itself.
 
-Only one Patchbay runs on a data folder at a time, and a copy run from source shares `%APPDATA%\Patchbay` (on a Mac,
-`~/Library/Application Support/Patchbay`) with a downloaded one. While that one is running — in the system tray, say —
+Only one LitPath runs on a data folder at a time, and a copy run from source shares `%APPDATA%\LitPath` (on a Mac,
+`~/Library/Application Support/LitPath`) with a downloaded one. While that one is running — in the system tray, say —
 `npm start` brings its windows back and exits, saying so. Quit it from its tray icon first, or start this copy on a
 folder of its own:
 
@@ -40,7 +40,7 @@ npm run dist
 `dist` packages the app and hands it to [Velopack](https://velopack.io), which writes the portable zip, and the packages
 installed copies update themselves from, into `out/releases`. `vpk` needs the .NET SDK, and stays at the version of the
 `velopack` package in `package.json`. A version with `-nightly` in it is packed for the nightly channel. On a Mac, set
-`PATCHBAY_SIGN_IDENTITY` to a code-signing certificate's name, or a copy downloaded anywhere else is refused as damaged.
+`LITPATH_SIGN_IDENTITY` to a code-signing certificate's name, or a copy downloaded anywhere else is refused as damaged.
 
 To build for the other architecture — Windows on Arm from an Intel or AMD PC, say — package for it and pack that:
 
@@ -90,10 +90,10 @@ src/
 │  ├─ engine/   graph walk + the poller that turns mail into runs
 │  ├─ agents/   runs a step on Claude (Agent SDK), agy or Jev, then on its fallbacks; takes nothing from the app but its host
 │  ├─ tools/    the email-scoped MCP tools a run is handed, and the workspace servers' tool lists
-│  ├─ mcp/      the app's own MCP server — Patchbay as tools an agent can call
+│  ├─ mcp/      the app's own MCP server — LitPath as tools an agent can call
 │  ├─ outlook/  seam over @dawnlit/outlook-bridge
 │  ├─ store/    the open workspace, its flows, skills and schemas, settings, run traces (files on disk)
-│  ├─ tray.ts   the system tray icon, which keeps Patchbay running with no window open
+│  ├─ tray.ts   the system tray icon, which keeps LitPath running with no window open
 │  └─ ipc.ts    one handler per channel in shared/ipc.ts
 ├─ preload/     contextBridge — the renderer gets `window.api` and nothing else
 └─ renderer/    React Flow canvas, inspector, trace viewer

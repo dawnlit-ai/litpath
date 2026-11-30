@@ -188,7 +188,7 @@ export interface Api {
         reveal(): Promise<void>;
         /**
          * Ask where to save the open workspace as a zip — its flows, skills, schemas, MCP
-         * server files and README, with `.patchbay/export/` in place of its namesakes —
+         * server files and README, with `.litpath/export/` in place of its namesakes —
          * then write it and show it in its folder. The zip's path, or null if cancelled.
          */
         export(): Promise<string | null>;

@@ -9,7 +9,7 @@ import { log } from './log';
  * Where releases are published. Read without a token, which GitHub allows 60 times
  * an hour from one address — a check every few hours is far inside that.
  */
-const REPO_URL = 'https://github.com/dawnlit-ai/patchbay';
+const REPO_URL = 'https://github.com/dawnlit-ai/litpath';
 
 /** The first check waits for the app to settle; after that, one every few hours while it stays open. */
 const FIRST_CHECK_MS = 30_000;
@@ -116,7 +116,7 @@ export class Updates {
         // Carried across, so a copy started on a test folder of its own comes back to it.
         const keep = process.argv.slice(1).filter((arg) => arg.startsWith('--user-data-dir='));
         this.pending.updates.waitExitThenApplyUpdate(this.pending.info, false, true, keep);
-        log.info('app', `Restarting into Patchbay ${this.pending.info.TargetFullRelease.Version}`);
+        log.info('app', `Restarting into LitPath ${this.pending.info.TargetFullRelease.Version}`);
         app.quit();
     }
 
@@ -140,7 +140,7 @@ export class Updates {
             }
             const version = info.TargetFullRelease.Version;
             const deltas = info.DeltasToTarget.length;
-            log.info('app', `Downloading Patchbay ${version}`, {
+            log.info('app', `Downloading LitPath ${version}`, {
                 detail: deltas > 0 ? `${deltas} delta package(s)` : 'the full package',
             });
             this.set({state: 'downloading', available: version, progress: 0, checkedAt: new Date().toISOString()});
@@ -150,7 +150,7 @@ export class Updates {
             // Switched channel while it came down: it is no longer the one wanted.
             if (getSettings().updateChannel !== channel) return this.run();
             this.pending = {info, channel, updates};
-            log.info('app', `Patchbay ${version} is ready. Restart to use it, or it goes in next time Patchbay starts.`);
+            log.info('app', `LitPath ${version} is ready. Restart to use it, or it goes in next time LitPath starts.`);
             this.set({state: 'ready', progress: undefined});
         } catch (e) {
             log.warn('app', 'Could not check for updates', {detail: errorMessage(e)});
@@ -177,13 +177,13 @@ export async function offerApplicationsFolder(): Promise<void> {
         buttons: ['Move to Applications', 'Not now'],
         defaultId: 0,
         cancelId: 1,
-        message: 'Move Patchbay to your Applications folder?',
-        detail: 'Patchbay can only update itself from there. It starts again once it has moved.',
+        message: 'Move LitPath to your Applications folder?',
+        detail: 'LitPath can only update itself from there. It starts again once it has moved.',
     });
     if (response !== 0) return;
     try {
         app.moveToApplicationsFolder();
     } catch (e) {
-        log.warn('app', 'Could not move Patchbay to Applications', {detail: errorMessage(e)});
+        log.warn('app', 'Could not move LitPath to Applications', {detail: errorMessage(e)});
     }
 }

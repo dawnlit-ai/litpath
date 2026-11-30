@@ -31,7 +31,7 @@ function statusBadge(status: string): JSX.Element {
 
 /**
  * Where the monitor is with a run. A review recorded as under way with none
- * under way was cut off: Patchbay closed, or another workspace was opened.
+ * under way was cut off: LitPath closed, or another workspace was opened.
  */
 type MonitorStage = MonitorState | 'unfinished';
 
@@ -109,7 +109,7 @@ function MonitorCard({run, underReview, onStop}: {
                 )}
                 {stage === 'unfinished' && (
                     <div className="monitor-line">
-                        The review was cut off before it finished: Patchbay closed, or another workspace was opened.
+                        The review was cut off before it finished: LitPath closed, or another workspace was opened.
                     </div>
                 )}
                 {monitor.error && stage !== 'unfinished' && (

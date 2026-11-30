@@ -53,7 +53,7 @@ export const SKILL_PLUGIN = 'workspace';
 /** Writes the plugin manifest the SDK needs beside a `skills` folder. */
 function writeManifest(pluginDir: string): void {
     mkdirSync(join(pluginDir, '.claude-plugin'), {recursive: true});
-    const content = {name: SKILL_PLUGIN, description: 'Skills shared by every flow in this Patchbay workspace.'};
+    const content = {name: SKILL_PLUGIN, description: 'Skills shared by every flow in this LitPath workspace.'};
     writeFileSync(join(pluginDir, '.claude-plugin', 'plugin.json'), JSON.stringify(content, null, 2), 'utf8');
 }
 
@@ -70,13 +70,13 @@ export function workspaceSkillPlugin(): { path: string; names: string[]; dispose
         .map((skill) => skill.name)
         .filter(isValidSkillName);
     if (names.length === 0) return null;
-    const root = mkdtempSync(join(tmpdir(), 'patchbay-skills-'));
+    const root = mkdtempSync(join(tmpdir(), 'litpath-skills-'));
     writeManifest(root);
     for (const name of names) {
         // Dereferenced, so a link inside a skill is copied as content, not as a way back into the folder.
         cpSync(join(skillsDirAt(), name), join(root, 'skills', name), {recursive: true, dereference: true});
         // The agent would grant a skill's `allowed-tools` itself on loading it, ticked
-        // or not, and built-in tools too. Patchbay grants them, from ticked skills alone.
+        // or not, and built-in tools too. LitPath grants them, from ticked skills alone.
         const file = join(root, 'skills', name, 'SKILL.md');
         const content = readFileSync(file, 'utf8');
         const stripped = withoutAllowedTools(content);

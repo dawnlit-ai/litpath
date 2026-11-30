@@ -10,7 +10,7 @@ import { type AgentHost, INSTRUCTIONS, registerAgentTools } from './tools';
 import { log } from '../log';
 
 /**
- * Patchbay's own MCP server, which an agent connects to in order to drive the app.
+ * LitPath's own MCP server, which an agent connects to in order to drive the app.
  * Off by default. When on, it listens on loopback only, requires the bearer token
  * shown in Settings, and refuses any request with a foreign `Host` or any `Origin`
  * (the two headers a browser page cannot forge). Stateless: each request gets a
@@ -19,8 +19,8 @@ import { log } from '../log';
 
 const MCP_PATH = '/mcp';
 
-/** The name the tools arrive under in a client: `mcp__patchbay__list_flows` or `patchbay/list_flows`. */
-const SERVER_NAME = 'patchbay';
+/** The name the tools arrive under in a client: `mcp__litpath__list_flows` or `litpath/list_flows`. */
+const SERVER_NAME = 'litpath';
 
 const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 
@@ -206,9 +206,9 @@ export class AgentControl {
         };
 
         if (!this.fromThisApp(req)) {
-            refuse(403, 'Patchbay answers requests from this machine only.');
+            refuse(403, 'LitPath answers requests from this machine only.');
         } else if (path !== MCP_PATH) {
-            refuse(404, `Nothing here. Patchbay's MCP endpoint is ${MCP_PATH}.`);
+            refuse(404, `Nothing here. LitPath's MCP endpoint is ${MCP_PATH}.`);
         } else if (!token || !tokenMatches(token, /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '')) {
             refuse(401, 'Missing or wrong token. Settings → Agent control shows the one this install expects.');
         } else {

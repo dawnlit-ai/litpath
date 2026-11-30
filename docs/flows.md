@@ -123,7 +123,7 @@ It fills its **output slot** with what happened — `drafted`, the `section`, wh
 the draft's Outlook id and `why` — so the steps after it can say so.
 
 **It only drafts, and never twice.** The email waits in the From account's Drafts folder for a person, or a [Send](#sending)
-node after it, to send. Patchbay
+node after it, to send. LitPath
 records each draft, by the id Outlook gave it, in the app's data rather than the workspace. An email gets one reply
 from a flow: a second run over it — a re-run, or one after a later step failed — finds the reply already drafted, by
 whichever of the flow's Create email nodes, and leaves by *Already drafted* without drafting another, even when this
@@ -141,7 +141,7 @@ that holds anything else, or none at all, is flagged on the canvas.
 
 **It sends only what this run drafted.** Each draft is sent by the id Outlook gave it when the Create email earlier in
 this run made it, from the account that Create email drafted it in. A Create email that left by *Already drafted* puts no id in its slot, so an earlier run's draft is
-passed over and never sent by a later run. Patchbay records each send in the app's data as well, so the same draft is
+passed over and never sent by a later run. LitPath records each send in the app's data as well, so the same draft is
 never sent twice. A draft Outlook can no longer find in Drafts — sent or deleted by hand since — or one Outlook could
 not give an id to, leaves by *Error* rather than going unnoticed; if other drafts in the same step did go out, the
 output slot lists both what was `sent` and what `failed`.
@@ -181,9 +181,9 @@ Give it an **output slot** and both *Moved* and *Error* fill it with `moved`, th
 Outlook gives an email a new id when it files it, and the run follows the email to it, so a step after a Move email —
 a Create email replying to it, or a Processor reading it — finds it in the folder it was filed in, as does a rerun.
 
-On a Mac, Outlook ignores a scripted move for a Microsoft 365 mailbox it syncs through Microsoft's cloud. Patchbay then
+On a Mac, Outlook ignores a scripted move for a Microsoft 365 mailbox it syncs through Microsoft's cloud. LitPath then
 files the email through Outlook's own *Message → Move → Choose Folder…*: Outlook comes to the front for a moment, the
-email is opened, and so marked read, and whatever was in front is put back. For that, Patchbay needs **Accessibility**
+email is opened, and so marked read, and whatever was in front is put back. For that, LitPath needs **Accessibility**
 access in *System Settings → Privacy & Security → Accessibility*, called *Device Control and Data Access* on macOS 27.
 Without it the email leaves by *Error*, naming the setting. Outlook's Move dialog finds folders by name alone, so no
 other folder in the mailbox may have the folder's name, or have it inside its own (`Processed 2025` would for
@@ -276,7 +276,7 @@ A **workspace** is a folder holding flows, the skills and schemas they share, an
 ├─ skills/<name>/SKILL.md   the library every flow here ticks from
 ├─ schemas/<name>.json      the named schemas every flow here can pick
 ├─ .mcp.json                optional: MCP servers this workspace defines
-├─ .patchbay/export/        optional: files an export carries in place of these
+├─ .litpath/export/        optional: files an export carries in place of these
 └─ README.md                optional: what the workspace is for
 ```
 
@@ -302,19 +302,19 @@ opening it, and images show as their alt text. **☰ Flows** in the canvas's top
 opens another one you have used, any folder, or a new one. Switching stops watching every flow and closes every canvas,
 so it asks first when either would happen, and it is refused while a run is under way or waiting.
 
-**New workspace** asks for a name and a location — `Documents/Patchbay` the first time — and makes a folder named after
+**New workspace** asks for a name and a location — `Documents/LitPath` the first time — and makes a folder named after
 it there. **Open folder…** makes any folder the workspace, such as a git repository; its `flows`, `skills` and `schemas`
 folders are made the first time something is written to them. A workspace is a folder you keep, not a copy the app
 holds, so one kept in git is edited, run and committed from one place.
 
-**Export workspace…** saves the open workspace as one zip, to hand to someone who opens it in Patchbay. It holds a
-folder named after the workspace's, so unzipping each new export gives the same folder, with what Patchbay reads in
+**Export workspace…** saves the open workspace as one zip, to hand to someone who opens it in LitPath. It holds a
+folder named after the workspace's, so unzipping each new export gives the same folder, with what LitPath reads in
 it: `flows`, `skills` and `schemas`, the MCP server files and the README. Nothing else in the folder goes, so a
 workspace that is a whole repository hands out only its workspace — but for a file inside it that a server in the
 export starts, such as the script a `node` command runs, which goes too, unless it is a `.env` file or sits in
-`node_modules` or `.git`. A file kept in `.patchbay/export/` goes in place of the one at the same path, or beside the
+`node_modules` or `.git`. A file kept in `.litpath/export/` goes in place of the one at the same path, or beside the
 rest when there is none: a workspace whose `.mcp.json` runs its server from source here can keep one in
-`.patchbay/export/` that starts the copy an installed app keeps, and the script that finds it. What has been allowed,
+`.litpath/export/` that starts the copy an installed app keeps, and the script that finds it. What has been allowed,
 the values set for servers, and the runs are this machine's, in the app's data, and stay behind: whoever opens the
 export allows its servers for themselves.
 

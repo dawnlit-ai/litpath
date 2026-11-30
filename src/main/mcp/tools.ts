@@ -66,7 +66,7 @@ const LOOKBACK_DAYS = 7;
 /** A pass's events carry whole prompts and tool payloads; trimmed, not dropped. */
 const MAX_DETAIL_CHARS = 4_000;
 
-export const INSTRUCTIONS = `Patchbay wires email-processing flows on a canvas.
+export const INSTRUCTIONS = `LitPath wires email-processing flows on a canvas.
 
 Everything here is in the workspace open in the app: a folder holding its flows
 in flows/, the skills they share in skills/ and the schemas they share in

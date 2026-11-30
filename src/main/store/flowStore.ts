@@ -240,7 +240,7 @@ export function importFlowFile(path: string): Flow {
     } catch {
         throw new Error(`${label} is not readable JSON.`);
     }
-    if (!isObject(fields) || !Array.isArray(fields.nodes)) throw new Error(`${label} does not look like a Patchbay flow.`);
+    if (!isObject(fields) || !Array.isArray(fields.nodes)) throw new Error(`${label} does not look like a LitPath flow.`);
     // Ids name files and key watermarks, so one written by hand has to be fit for both.
     const ownId = typeof fields.id === 'string' && isSafeSegment(fields.id) ? fields.id : null;
     const held = ownId === null ? undefined : flowHomes().get(ownId);

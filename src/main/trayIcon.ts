@@ -1,7 +1,7 @@
 import { crc32, deflateSync } from 'node:zlib';
 
 /**
- * The tray icon, drawn here rather than shipped as a file: Patchbay's "Quiet
+ * The tray icon, drawn here rather than shipped as a file: LitPath's "Quiet
  * Branch Fade" mark — one origin node splitting into an active upper branch and
  * a softly fading quiet branch, with the bottom-right node turning into the
  * status dot while flows are watched or running. Drawn afresh at each size a

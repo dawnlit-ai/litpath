@@ -16,9 +16,9 @@
  * Environment:
  *   VPK                     the vpk tool, if not on PATH; a .dll runs through dotnet
  *   GITHUB_TOKEN            for --publish: reads drafts and uploads
- *   GITHUB_REPOSITORY       owner/name to publish to (default dawnlit-ai/patchbay)
- *   PATCHBAY_SIGN_IDENTITY  macOS: the certificate to sign with (name or SHA-1)
- *   PATCHBAY_KEYCHAIN       macOS: the keychain holding it
+ *   GITHUB_REPOSITORY       owner/name to publish to (default dawnlit-ai/litpath)
+ *   LITPATH_SIGN_IDENTITY  macOS: the certificate to sign with (name or SHA-1)
+ *   LITPATH_KEYCHAIN       macOS: the keychain holding it
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,18 +29,18 @@ const {version} = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) a
 const nightly = version.includes('-nightly');
 
 const os = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : null;
-if (!os) throw new Error(`There are no Patchbay releases for ${process.platform}.`);
+if (!os) throw new Error(`There are no LitPath releases for ${process.platform}.`);
 const archAt = process.argv.indexOf('--arch');
 const arch = archAt >= 0 ? process.argv[archAt + 1] : process.arch;
 // The two the app asks for an update channel by (src/main/updates.ts).
-if (arch !== 'x64' && arch !== 'arm64') throw new Error(`There are no Patchbay releases for ${arch}; --arch takes x64 or arm64.`);
+if (arch !== 'x64' && arch !== 'arm64') throw new Error(`There are no LitPath releases for ${arch}; --arch takes x64 or arm64.`);
 const rid = `${os}-${arch}`;
 const channel = nightly ? `${rid}-nightly` : rid;
 
 const packDir =
     os === 'win'
-        ? join(root, 'out', `Patchbay-win32-${arch}`)
-        : join(root, 'out', `Patchbay-darwin-${arch}`, 'Patchbay.app');
+        ? join(root, 'out', `LitPath-win32-${arch}`)
+        : join(root, 'out', `LitPath-darwin-${arch}`, 'LitPath.app');
 if (!existsSync(packDir)) throw new Error(`Nothing at ${packDir}. Run electron-forge package --arch=${arch} first.`);
 const releases = join(root, 'out', 'releases');
 
@@ -49,7 +49,7 @@ const tag = tagAt >= 0 ? process.argv[tagAt + 1] : undefined;
 if (tagAt >= 0 && !tag) throw new Error('--publish needs the tag of the release to add to.');
 const token = process.env.GITHUB_TOKEN;
 if (tag && !token) throw new Error('--publish needs GITHUB_TOKEN.');
-const repoUrl = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'dawnlit-ai/patchbay'}`;
+const repoUrl = `https://github.com/${process.env.GITHUB_REPOSITORY ?? 'dawnlit-ai/litpath'}`;
 
 function vpk(args: string[], allowFailure = false): void {
     const tool = process.env.VPK ?? 'vpk';
@@ -61,7 +61,7 @@ function vpk(args: string[], allowFailure = false): void {
     throw new Error(`vpk ${args[0]} failed${result.error ? `: ${result.error.message}` : ''}.`);
 }
 
-console.log(`Patchbay ${version} for ${rid}, on the ${channel} channel`);
+console.log(`LitPath ${version} for ${rid}, on the ${channel} channel`);
 
 if (tag) {
     // The newest release on this channel, so the new one carries a delta from it.
@@ -74,25 +74,25 @@ if (tag) {
 }
 
 const signing: string[] = [];
-const identity = process.env.PATCHBAY_SIGN_IDENTITY;
+const identity = process.env.LITPATH_SIGN_IDENTITY;
 if (os === 'osx' && identity) {
     signing.push('--signAppIdentity', identity);
-    if (process.env.PATCHBAY_KEYCHAIN) signing.push('--keychain', process.env.PATCHBAY_KEYCHAIN);
+    if (process.env.LITPATH_KEYCHAIN) signing.push('--keychain', process.env.LITPATH_KEYCHAIN);
 } else if (os === 'osx') {
     console.warn(
         'Not signed: fine for trying it on this Mac, but a downloaded copy would be refused as damaged. ' +
-        'Set PATCHBAY_SIGN_IDENTITY to sign it.',
+        'Set LITPATH_SIGN_IDENTITY to sign it.',
     );
 }
 
 vpk([
     'pack',
-    '--packId', 'Patchbay',
+    '--packId', 'LitPath',
     '--packVersion', version,
-    '--packTitle', 'Patchbay',
+    '--packTitle', 'LitPath',
     '--packAuthors', 'Dawnlit',
     '--packDir', packDir,
-    '--mainExe', os === 'win' ? 'Patchbay.exe' : 'Patchbay',
+    '--mainExe', os === 'win' ? 'LitPath.exe' : 'LitPath',
     '--runtime', rid,
     '--channel', channel,
     // Portable only: unzip and run, no installer.

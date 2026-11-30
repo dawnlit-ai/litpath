@@ -22,7 +22,7 @@ import { errorMessage, isObject } from '@shared/util';
 /**
  * The MCP servers a node can be handed: those the open workspace defines in the
  * files other tools keep them in — Claude Code's `.mcp.json`, VS Code's, Cursor's
- * and Gemini CLI's. Patchbay keeps none of its own: one wanted in every project
+ * and Gemini CLI's. LitPath keeps none of its own: one wanted in every project
  * belongs to the agent it was added to, for that agent's own sessions. A
  * workspace's server is a command someone else may have written, so none is
  * started — not even to list its tools — until it has been allowed here, and
@@ -51,7 +51,7 @@ interface Definition {
 
 interface Found {
     entry: McpServerEntry;
-    /** Present for a server that can be allowed: not one shadowed, nor one Patchbay cannot read. */
+    /** Present for a server that can be allowed: not one shadowed, nor one LitPath cannot read. */
     hash?: string;
     file?: WorkspaceMcpFile;
     def?: Definition;
@@ -134,7 +134,7 @@ function transportOf(file: WorkspaceMcpFile, def: Record<string, unknown>): McpT
         if (t === 'stdio') return 'stdio';
         if (t === 'http' || t === 'streamable-http' || t === 'streamablehttp') return 'http';
         if (t === 'sse') return 'sse';
-        throw new Error(`Its type "${declared}" is not one Patchbay knows: stdio, http or sse.`);
+        throw new Error(`Its type "${declared}" is not one LitPath knows: stdio, http or sse.`);
     }
     if (typeof def.command === 'string') return 'stdio';
     // Gemini CLI: httpUrl is Streamable HTTP, url the older SSE.
@@ -146,11 +146,11 @@ function transportOf(file: WorkspaceMcpFile, def: Record<string, unknown>): McpT
     throw new Error('It has neither a command to start nor a url to connect to.');
 }
 
-/** A server as its file defines it, read strictly: anything Patchbay would have to guess at is refused. */
+/** A server as its file defines it, read strictly: anything LitPath would have to guess at is refused. */
 function readDefinition(file: WorkspaceMcpFile, raw: unknown): Definition {
     if (!isObject(raw)) throw new Error('Its definition is not an object.');
     if (raw.disabled === true) throw new Error(`It is switched off in ${file}.`);
-    if (raw.envFile !== undefined) throw new Error('It reads an envFile, which Patchbay does not.');
+    if (raw.envFile !== undefined) throw new Error('It reads an envFile, which LitPath does not.');
     const type = transportOf(file, raw);
     const def: Definition = {type, command: '', args: [], env: {}, url: '', headers: {}, cwd: ''};
     if (type === 'stdio') {
@@ -180,7 +180,7 @@ function readDefinition(file: WorkspaceMcpFile, raw: unknown): Definition {
 
 /**
  * A `${…}` that is looked up rather than known: `name` is what a value set for
- * the server is kept under, `env` where Patchbay's environment is looked in
+ * the server is kept under, `env` where LitPath's environment is looked in
  * after that — never, for VS Code's prompted `${input:…}` — and `fallback` the
  * definition's own default.
  */
@@ -190,7 +190,7 @@ interface Lookup {
     fallback?: string;
 }
 
-/** A `${…}` Patchbay fills in itself, such as the workspace folder. */
+/** A `${…}` LitPath fills in itself, such as the workspace folder. */
 interface Known {
     known: string;
 }
@@ -215,7 +215,7 @@ function variable(whole: string, braced: string | undefined, bare: string | unde
     const withDefault = /^([A-Za-z_][A-Za-z0-9_]*):-(.*)$/s.exec(inner);
     if (withDefault) return {name: withDefault[1]!, env: withDefault[1]!, fallback: withDefault[2]!};
     if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(inner)) return {name: inner, env: inner};
-    throw new Error(`It uses ${whole}, which Patchbay cannot fill in.`);
+    throw new Error(`It uses ${whole}, which LitPath cannot fill in.`);
 }
 
 /** Every text of a definition a variable can be written in. */
@@ -225,7 +225,7 @@ const textsOf = (def: Definition): string[] =>
 /**
  * What a definition looks up, each once, in the order it first names them. A
  * default counts only where every use of the name gives one. Throws on a
- * variable Patchbay cannot fill in.
+ * variable LitPath cannot fill in.
  */
 function lookupsOf(file: WorkspaceMcpFile, def: Definition, root: string): Lookup[] {
     const seen = new Map<string, Lookup>();
@@ -241,7 +241,7 @@ function lookupsOf(file: WorkspaceMcpFile, def: Definition, root: string): Looku
     return [...seen.values()];
 }
 
-/** Set in Patchbay's environment, an empty value counting as unset. */
+/** Set in LitPath's environment, an empty value counting as unset. */
 const fromEnv = (name: string | undefined): string | undefined =>
     name !== undefined && process.env[name] ? process.env[name] : undefined;
 
@@ -252,7 +252,7 @@ function sourceOf(lookup: Lookup, set: Set<string>): McpVariable['source'] {
 }
 
 /**
- * Fills in each variable: from the values set for this server, then Patchbay's
+ * Fills in each variable: from the values set for this server, then LitPath's
  * environment, then the definition's default. One with none of them fails the
  * server rather than leaving a hole in its command.
  */
@@ -315,9 +315,9 @@ function launchOf(file: WorkspaceMcpFile, def: Definition, root: string, values:
 /**
  * What each command server in a server file's text starts with — its command and
  * arguments, and the folder they are read against — for an export to find the
- * workspace's files among them. What Patchbay knows is filled in — the workspace
+ * workspace's files among them. What LitPath knows is filled in — the workspace
  * folder, the home folder, the path separator — and a text still looking a value
- * up is left out. A file or server Patchbay cannot read names nothing.
+ * up is left out. A file or server LitPath cannot read names nothing.
  */
 export function startingPoints(file: WorkspaceMcpFile, text: string, root: string): { cwd: string; texts: string[] }[] {
     let servers: Record<string, unknown>;
@@ -335,7 +335,7 @@ export function startingPoints(file: WorkspaceMcpFile, text: string, root: strin
                 const part = variable(whole, braced, typeof bare === 'string' ? bare : undefined, root);
                 if ('known' in part) return part.known;
             } catch {
-                // One Patchbay cannot fill in at all.
+                // One LitPath cannot fill in at all.
             }
             open = true;
             return whole;
@@ -438,7 +438,7 @@ function scan(): { workspace: string | null; found: Found[]; unreadable: McpList
                 continue;
             }
             if (name === EMAIL_SERVER_NAME) {
-                invalid(`"${EMAIL_SERVER_NAME}" is the name of Patchbay's own email tools.`);
+                invalid(`"${EMAIL_SERVER_NAME}" is the name of LitPath's own email tools.`);
                 continue;
             }
             const earlier = taken.get(name);
@@ -523,7 +523,7 @@ export async function requireServer(name: string): Promise<UsableServer> {
     const missing = missingIn(entry);
     if (missing.length > 0) {
         throw new Error(
-            `${name} needs a value for ${missing.join(', ')}, which is set neither for it nor in Patchbay’s environment. Set it in the start window’s MCP tab or the inspector.`,
+            `${name} needs a value for ${missing.join(', ')}, which is set neither for it nor in LitPath’s environment. Set it in the start window’s MCP tab or the inspector.`,
         );
     }
     const values = await serverSecrets(pathKey(workspace), name);
@@ -545,7 +545,7 @@ export function setServerTrust(name: string, allowed: boolean): McpListing {
 
 /**
  * Set a value one of the workspace's servers looks up, or take it away with null,
- * which leaves the server to Patchbay's environment or its default. Kept for this
+ * which leaves the server to LitPath's environment or its default. Kept for this
  * server alone, and never read back to a window.
  */
 export async function setServerSecret(name: string, variable: string, value: string | null): Promise<McpListing> {

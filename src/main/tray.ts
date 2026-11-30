@@ -5,8 +5,8 @@ import { drawTrayIcon, ICON_POINTS, type TrayState } from './trayIcon';
 import { hideInTray, onScreen, showAll, showHidden, showSettings } from './windows';
 
 /**
- * Patchbay's icon in the system tray, or the menu bar on a Mac, while Settings
- * has it on. With it there, closing the last window leaves Patchbay running —
+ * LitPath's icon in the system tray, or the menu bar on a Mac, while Settings
+ * has it on. With it there, closing the last window leaves LitPath running —
  * still watching the flows switched on, and finishing the runs under way — and
  * the icon is how it is opened again, or quit. Its dot says what it is doing:
  * none when nothing is watched, green while flows are, amber while runs are in hand.
@@ -48,7 +48,7 @@ function work({activeRunIds, queuedRunIds, reviewingRunIds}: EngineStatus): stri
     return parts.map(([n, what], i) => (i === 0 ? `${count(n, 'run')} ${what}` : `${n} ${what}`)).join(' · ');
 }
 
-/** What the tooltip and the menu say Patchbay is doing: which flows it watches, and the runs it has in hand. */
+/** What the tooltip and the menu say LitPath is doing: which flows it watches, and the runs it has in hand. */
 function summary(status: EngineStatus): string[] {
     const flows = status.flowIds.length;
     const watching = flows === 0 ? 'Not watching any flow' : `Watching ${count(flows, 'flow')}`;
@@ -70,7 +70,7 @@ export class TrayIcon {
     private tray: Tray | null = null;
     /** What the icon and its menu last said, so a poll that changes nothing redraws nothing. */
     private showing = '';
-    /** Whether this launch has said where Patchbay went, the first time it left the screen. */
+    /** Whether this launch has said where LitPath went, the first time it left the screen. */
     private told = false;
 
     constructor(private readonly host: TrayHost) {
@@ -91,7 +91,7 @@ export class TrayIcon {
         const wanted = getSettings().runInTray;
         if (wanted && !this.tray) {
             this.tray = new Tray(image(stateOf(this.host.status())));
-            // A click opens Patchbay and a right-click the menu. A Mac's menu bar
+            // A click opens LitPath and a right-click the menu. A Mac's menu bar
             // opens the menu on a click, which is why the menu says Open first.
             if (!ON_MAC) this.tray.on('click', () => showAll());
             this.showing = '';
@@ -113,22 +113,22 @@ export class TrayIcon {
         if (showing === this.showing) return;
         this.showing = showing;
         this.tray.setImage(image(state));
-        this.tray.setToolTip(['Patchbay', ...lines].join('\n'));
+        this.tray.setToolTip(['LitPath', ...lines].join('\n'));
         this.tray.setContextMenu(
             Menu.buildFromTemplate([
-                {label: 'Open Patchbay', click: () => showAll()},
+                {label: 'Open LitPath', click: () => showAll()},
                 {type: 'separator'},
                 ...lines.map((label) => ({label, enabled: false})),
                 {type: 'separator'},
                 {label: 'Settings…', click: () => showSettings()},
                 {type: 'separator'},
-                {label: 'Quit Patchbay', click: () => void this.quit()},
+                {label: 'Quit LitPath', click: () => void this.quit()},
             ]),
         );
     }
 
     /**
-     * The last window has closed. Whether the icon keeps Patchbay running —
+     * The last window has closed. Whether the icon keeps LitPath running —
      * watching, and finishing its runs — or there is none and it stops.
      */
     holdOpen(): boolean {
@@ -138,16 +138,16 @@ export class TrayIcon {
     }
 
     /**
-     * Once a launch, when no window is left on the screen: say Patchbay is still
+     * Once a launch, when no window is left on the screen: say LitPath is still
      * running, and where. Windows tucks a new icon behind the arrow at the end of
-     * the taskbar, where it would look as if Patchbay had quit. A Mac's menu bar
+     * the taskbar, where it would look as if LitPath had quit. A Mac's menu bar
      * shows it.
      */
     private tell(): void {
         if (this.told || !this.tray || ON_MAC || onScreen()) return;
         this.told = true;
         this.tray.displayBalloon({
-            title: 'Patchbay is still running',
+            title: 'LitPath is still running',
             content: `${summary(this.host.status())[0]}. Click its icon in the system tray to open it again, or right-click it to quit.`,
             noSound: true,
             respectQuietTime: true,
@@ -163,7 +163,7 @@ export class TrayIcon {
                 buttons: ['Quit', 'Cancel'],
                 defaultId: 1,
                 cancelId: 1,
-                message: 'Quit Patchbay before its runs finish?',
+                message: 'Quit LitPath before its runs finish?',
                 detail: `${runs}. Quitting cuts them short, and stops every flow being watched.`,
             });
             if (response !== 0) return;

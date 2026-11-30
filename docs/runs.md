@@ -62,7 +62,7 @@ the flow the run read, with the skills and schemas its nodes used, and writes:
 The review shows under the run's path in the Runs panel, and the nodes it names are marked on the canvas while the run
 is selected; hover the mark to read the findings. The console gets a line under **monitor**, at *warn* when the
 verdict is *problem*. Every review is also kept in `monitor.jsonl` beside the runs, one line a run, which is the one
-file to read for what the monitor has said across many runs. An agent driving Patchbay reads it with
+file to read for what the monitor has said across many runs. An agent driving LitPath reads it with
 `list_monitor_notes`, so "look at what the monitor found this week and fix the Categorizer" is something you can ask
 Claude Code.
 
@@ -71,7 +71,7 @@ flow. Its review is one more model call per run, on the model set in **Settings 
 fallback models when that one is at its limit. It does not hold up the next email: the run's slot and its flow's turn
 are free as soon as the run ends. A run cancelled, or one that never reached a node, is not reviewed. **Stop review**
 under the run, or *Cancel* on it through the MCP server, stops a review under way; deleting the run, clearing the runs
-or opening another workspace drops it unwritten. One closed by quitting Patchbay shows as *review unfinished*.
+or opening another workspace drops it unwritten. One closed by quitting LitPath shows as *review unfinished*.
 
 Each review saw one email. A suggestion several reviews make is worth acting on; one made once may only fit that
 email, and the monitor is told to say so.

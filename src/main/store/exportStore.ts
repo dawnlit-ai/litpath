@@ -7,18 +7,18 @@ import { readmeFile } from './workspaceStore';
 import { WORKSPACE_MCP_FILES } from '@shared/settings';
 
 /**
- * The open workspace as one zip, to hand to someone who opens it in Patchbay:
- * what Patchbay reads in it — its flows, skills and schemas, its MCP server files
+ * The open workspace as one zip, to hand to someone who opens it in LitPath:
+ * what LitPath reads in it — its flows, skills and schemas, its MCP server files
  * and its README — and nothing else of a folder that may be a whole repository,
  * but for a file a server it hands out starts. A file the workspace keeps in
- * `.patchbay/export/` goes in place of its namesake, so a workspace whose servers
+ * `.litpath/export/` goes in place of its namesake, so a workspace whose servers
  * run from source here can hand out ones that start an installed copy. What has
  * been allowed, the values set for servers, and the runs are this machine's, kept
  * in the app's data, and stay here.
  */
 
 /** Where a workspace keeps the files its export carries in place of its own. */
-const EXPORT_OVERLAY = '.patchbay/export';
+const EXPORT_OVERLAY = '.litpath/export';
 
 const FOLDERS = ['flows', 'skills', 'schemas'];
 

@@ -246,7 +246,7 @@ async function decide(host: AgentHost, request: ChoiceRequest): Promise<ChoiceRe
             return fail(`Jev's answer is not JSON: ${truncate(text, 500)}`);
         }
         const answer = jevChoice(request.question, reply.answers?.[QUESTION]);
-        if (!answer) return fail(`Jev answered in a shape Patchbay does not know: ${truncate(text, 2_000)}`);
+        if (!answer) return fail(`Jev answered in a shape LitPath does not know: ${truncate(text, 2_000)}`);
 
         const by = typeof reply.model === 'string' ? reply.model : request.model;
         if (by !== request.model) answeredAs.set(request.model, by);

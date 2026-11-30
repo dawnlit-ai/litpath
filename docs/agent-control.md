@@ -2,15 +2,15 @@
 
 There are two kinds of MCP server in this app, pointing opposite ways. A Processor is *handed* servers — the
 [email-scoped one](skills.md#the-email-scoped-tools), plus whatever you allow from the workspace's `.mcp.json`. This
-one is the other direction: Patchbay's own, which an agent connects *to* in order to drive the app. Switch it on under
+one is the other direction: LitPath's own, which an agent connects *to* in order to drive the app. Switch it on under
 **Settings → Agent control** and paste the command for your agent into a terminal:
 
 ```bash
 # Claude Code
-claude mcp add --transport http patchbay http://127.0.0.1:8787/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http litpath http://127.0.0.1:8787/mcp --header "Authorization: Bearer <token>"
 
 # Antigravity
-agy mcp add --header "Authorization: Bearer <token>" patchbay http://127.0.0.1:8787/mcp
+agy mcp add --header "Authorization: Bearer <token>" litpath http://127.0.0.1:8787/mcp
 ```
 
 After that, "wire me a flow that sorts invoices from support requests and runs the invoice skill on the first branch" is
@@ -80,7 +80,7 @@ It is off until you switch it on. When it is on it binds to `127.0.0.1` only; ev
 Settings shows, and **New token** cuts off anything still holding the old one. A request whose `Host` is not this
 listener, or that carries an `Origin` at all, is refused before the token is even looked at — those are the two headers
 a web page cannot forge, and a page is the one thing that can be told to post to a loopback port without you knowing.
-It keeps listening while Patchbay runs in the system tray (the menu bar on a Mac) with no window open. Quit Patchbay, or
+It keeps listening while LitPath runs in the system tray (the menu bar on a Mac) with no window open. Quit LitPath, or
 close its last window with **Settings → System tray** switched off, and the server stops with it.
 
 `test_run`, `continue_run`, `start_watching` and `delete_flow` spend money or destroy work. They are ordinary tool

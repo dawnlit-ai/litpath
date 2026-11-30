@@ -56,7 +56,7 @@ export function forgetWorkspace(path: string): WorkspaceInfo[] {
 
 /** Where New workspace offers to put one: where the last one went, else a folder of the app's own in Documents. */
 export function workspaceLocation(): string {
-    return workspaceState().location || join(app.getPath('documents'), 'Patchbay');
+    return workspaceState().location || join(app.getPath('documents'), 'LitPath');
 }
 
 /**

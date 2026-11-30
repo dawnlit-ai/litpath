@@ -179,7 +179,7 @@ export function ModelField({
     else if (off.includes(agent)) {
         hint = `${AGENT_NAMES[agent]} is switched off in Settings → Agents, so the step passes ${value} over. The node keeps it meanwhile.`;
     } else if (agent === 'jev') {
-        hint = `${value} is not among the models Jev lists now. They are listed once a TypeSafe API key is set in Settings → Agents, and a pinned version once it has answered since Patchbay started. The node keeps ${value} meanwhile.`;
+        hint = `${value} is not among the models Jev lists now. They are listed once a TypeSafe API key is set in Settings → Agents, and a pinned version once it has answered since LitPath started. The node keeps ${value} meanwhile.`;
     }
     // Claude lists nothing at all while Claude Code is missing; any model no other agent claims is its.
     else if (models.every((m) => !isClaudeModel(m.value))) {
@@ -260,7 +260,7 @@ export function EffortField({
 }
 
 /** What a model card carries while it is dragged into order. */
-const MODEL_DRAG_TYPE = 'application/patchbay-model';
+const MODEL_DRAG_TYPE = 'application/litpath-model';
 
 /** The list with the entry at `from` moved into the gap before `gap`, counted as the list stands. */
 function moveTo<T>(list: T[], from: number, gap: number): T[] {

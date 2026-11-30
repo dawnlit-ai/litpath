@@ -16,7 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 /** The pane's edge the line runs along. */
 export type Edge = 'left' | 'right' | 'top' | 'bottom';
 
-const KEY = 'patchbay.panes';
+const KEY = 'litpath.panes';
 
 /** The least a pane, or the part across its line, is dragged down to. The stylesheet gives the far side the same. */
 const FLOOR = 64;

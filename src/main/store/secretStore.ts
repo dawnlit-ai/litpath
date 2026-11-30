@@ -8,7 +8,7 @@ import { isObject } from '@shared/util';
  * app rather than written into a file the workspace may commit. Each is kept for
  * one server of one workspace, so another server, or the same name in another
  * workspace, never sees it. Each is encrypted with the key the system keeps for
- * Patchbay (the Keychain on macOS, DPAPI on Windows), and read only to start the
+ * LitPath (the Keychain on macOS, DPAPI on Windows), and read only to start the
  * server it was set for. The windows are told which are set, never what they are.
  */
 
@@ -30,7 +30,7 @@ export function secretNames(workspace: string): Map<string, Set<string>> {
 }
 
 const seal = (value: string): Promise<string> =>
-    sealWith(value, 'Give the server the value through Patchbay’s environment instead.');
+    sealWith(value, 'Give the server the value through LitPath’s environment instead.');
 
 /** Write one value, or take it away with null. Sealed first, so two set at once both land. */
 function store(workspace: string, server: string, name: string, sealed: string | null): void {

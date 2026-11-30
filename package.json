@@ -1,6 +1,6 @@
 {
-  "name": "patchbay",
-  "productName": "Patchbay",
+  "name": "litpath",
+  "productName": "LitPath",
   "version": "2.0.0",
   "private": false,
   "description": "Wire email-processing flows like a patchbay: drag nodes, connect ports, and watch every email travel a traced path. Outlook in, Claude skills out. Built by Dawnlit.",

@@ -15,7 +15,7 @@ export interface McpServerTool {
 }
 
 /**
- * The workspace files whose MCP servers Patchbay finds on its own, as paths
+ * The workspace files whose MCP servers LitPath finds on its own, as paths
  * relative to the workspace, in the order a name defined twice is taken from.
  * These are the only servers a run is handed: one kept for every project is the
  * business of the agent it was added to, such as Claude Code or agy, for its own
@@ -45,8 +45,8 @@ export interface McpVariable {
     /** As the definition names it: `GITHUB_TOKEN`, or `input:github-token`. */
     name: string;
     /**
-     * - `set` — set for this server in Patchbay, kept encrypted on this computer; it comes first.
-     * - `environment` — found in Patchbay's environment. An `input:` is never looked for there.
+     * - `set` — set for this server in LitPath, kept encrypted on this computer; it comes first.
+     * - `environment` — found in LitPath's environment. An `input:` is never looked for there.
      * - `default` — the definition's own, as in `${PORT:-3000}`.
      * - `missing` — none of these: nothing starts the server until it has one.
      */
@@ -97,10 +97,10 @@ export function serverSummary(server: { type: McpTransport; command: string; arg
  */
 export const isUsableServerName = (name: string): boolean => /^[A-Za-z0-9_-]+$/.test(name);
 
-/** The name of Patchbay's own email-scoped server in every run, which no other server may take. */
+/** The name of LitPath's own email-scoped server in every run, which no other server may take. */
 export const EMAIL_SERVER_NAME = 'email';
 
-/** Patchbay's own MCP server, for an agent to drive the app. Off by default; loopback only, token required. */
+/** LitPath's own MCP server, for an agent to drive the app. Off by default; loopback only, token required. */
 export interface AgentControlSettings {
     enabled: boolean;
     port: number;
@@ -128,15 +128,15 @@ export const AGENT_NAMES: Record<AgentId, string> = {
 
 /**
  * The agents reached with an API key rather than a CLI signed in on this
- * computer, and the variable in Patchbay's environment that stands in for a key
+ * computer, and the variable in LitPath's environment that stands in for a key
  * not set in the app.
  */
 export const AGENT_KEY_VARIABLES: Partial<Record<AgentId, string>> = {
     jev: 'TYPESAFE_AI_API_KEY',
 };
 
-/** Where an agent's API key comes from: set in Patchbay, Patchbay's environment, or nowhere yet. */
-export type AgentKeySource = 'patchbay' | 'environment' | null;
+/** Where an agent's API key comes from: set in LitPath, LitPath's environment, or nowhere yet. */
+export type AgentKeySource = 'litpath' | 'environment' | null;
 
 /**
  * Off until switched on: each email a step on one of its models takes is sent to
@@ -341,7 +341,7 @@ export interface Settings {
     /** Opens each new canvas maximised. Restored, it takes the canvas size above. */
     canvasMaximized: boolean;
     /**
-     * Puts Patchbay's icon in the system tray (the menu bar on a Mac) while it runs,
+     * Puts LitPath's icon in the system tray (the menu bar on a Mac) while it runs,
      * and keeps it running there once its last window closes: still watching the
      * flows switched on and finishing the runs under way, until the icon's menu
      * quits it. Off, closing the last window stops every flow, and on Windows quits.
@@ -354,7 +354,7 @@ export interface Settings {
     minimizeToTray: boolean;
 }
 
-/** What the system calls where Patchbay's icon sits, as Settings and the icon itself name it. */
+/** What the system calls where LitPath's icon sits, as Settings and the icon itself name it. */
 export const trayPlace = (mac: boolean): string => (mac ? 'menu bar' : 'system tray');
 
 export function defaultSettings(): Settings {

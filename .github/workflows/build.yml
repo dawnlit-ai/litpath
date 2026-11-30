@@ -1,4 +1,4 @@
-# Builds Patchbay for every platform at one version and adds each build to the
+# Builds LitPath for every platform at one version and adds each build to the
 # GitHub release `tag`, which the calling workflow has already drafted. Called by
 # nightly.yml and release.yml; not run on its own.
 name: Build
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
-          path: patchbay
+          path: litpath
       # The `file:../outlook-bridge` dependency wants the sibling checkout.
       - uses: actions/checkout@v7
         with:
@@ -81,19 +81,19 @@ jobs:
         run: npm install && npm run build
 
       - name: Install
-        working-directory: patchbay
+        working-directory: litpath
         run: npm install
 
       - name: Stamp the version
-        working-directory: patchbay
+        working-directory: litpath
         run: npm pkg set version="${{ inputs.version }}"
 
       - name: Typecheck
-        working-directory: patchbay
+        working-directory: litpath
         run: npm run typecheck
 
       - name: Package
-        working-directory: patchbay
+        working-directory: litpath
         run: npx electron-forge package
 
       # One self-signed certificate, kept for good: macOS checks each update's
@@ -124,11 +124,11 @@ jobs:
             || echo "::warning::Could not mark the certificate trusted; signing by its SHA-1 instead."
           SHA=$(security find-identity -p codesigning "$KC" | awk '$2 ~ /^[0-9A-F]{40}$/ {print $2; exit}')
           test -n "$SHA"
-          echo "PATCHBAY_SIGN_IDENTITY=$SHA" >> "$GITHUB_ENV"
-          echo "PATCHBAY_KEYCHAIN=$KC" >> "$GITHUB_ENV"
+          echo "LITPATH_SIGN_IDENTITY=$SHA" >> "$GITHUB_ENV"
+          echo "LITPATH_KEYCHAIN=$KC" >> "$GITHUB_ENV"
 
       - name: Pack and upload
-        working-directory: patchbay
+        working-directory: litpath
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/dist.mts --publish "${{ inputs.tag }}"

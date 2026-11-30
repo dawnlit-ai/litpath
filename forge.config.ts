@@ -43,9 +43,9 @@ const config: ForgeConfig = {
         asar: {unpack: '**/*.node'},
         // macOS files the permission to control Outlook under this and the signing
         // certificate together: changing either asks every Mac user for it again.
-        appBundleId: 'com.dawnlit.patchbay',
+        appBundleId: 'com.dawnlit.litpath',
         extendInfo: {
-            NSAppleEventsUsageDescription: 'Patchbay reads, files and drafts your mail by driving Outlook.',
+            NSAppleEventsUsageDescription: 'LitPath reads, files and drafts your mail by driving Outlook.',
         },
     },
     // None: `npm run dist` hands the packaged app to Velopack (scripts/dist.mts),

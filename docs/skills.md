@@ -28,7 +28,7 @@ step is told which to read first.
 ### Managing skills
 
 The list sits in a Processor's or Extractor's inspector, where a tick makes the node load a skill first, and on its own
-when no node is selected. Patchbay has no editor of its own: **Edit** opens a skill's `SKILL.md` in the app your system
+when no node is selected. LitPath has no editor of its own: **Edit** opens a skill's `SKILL.md` in the app your system
 gives `.md` files, and right-clicking a skill can also show its folder or delete it. **New** writes one from a template,
 ticks it on the node whose list it came from, and opens it. **Import…** copies chosen `SKILL.md` files into the library,
 each with the folder it sits in — which is how skills kept elsewhere, such as `~/.claude/skills`, come in.
@@ -52,13 +52,13 @@ for its run. So a step that reads mail from outside, and needs a record lookup, 
 server's tool that sends mail.
 
 Servers come from the workspace, like its flows, skills and schemas, so a flow is handed the same ones on every
-computer it is opened on. Patchbay reads `.mcp.json` (Claude Code), `.vscode/mcp.json`, `.cursor/mcp.json` and
+computer it is opened on. LitPath reads `.mcp.json` (Claude Code), `.vscode/mcp.json`, `.cursor/mcp.json` and
 `.gemini/settings.json` in that order, fills in `${VAR}`, `${VAR:-default}`, `${env:VAR}`, VS Code's `${input:id}` and
 `${workspaceFolder}` ([as below](#tokens-and-other-values)), and starts commands in the workspace's folder. A name
 defined in two files is taken from the first. Because a workspace's file can come from a cloned repository, a server
 found there is not started — not even to list its tools — until you click **Allow** on it in the start window's **MCP**
 tab or the inspector. Editing what a server starts asks again. An [exported](flows.md#workspaces-and-flow-files)
-workspace carries these files, or the ones its `.patchbay/export/` holds instead, and is allowed afresh wherever it is
+workspace carries these files, or the ones its `.litpath/export/` holds instead, and is allowed afresh wherever it is
 opened.
 
 Servers you keep for every project in an agent itself — `claude mcp add --scope user`, or agy's own settings — stay
@@ -72,7 +72,7 @@ in your editor or by a `git pull` shows as it happens.
 A node that ticks a server no run can be handed — not allowed yet, blocked, missing a value, or defined nowhere —
 leaves by its error port saying which, rather than running without the tools it was built to use. So does one on a
 Claude model whose server's definition sets a `cwd` other than the workspace folder: Claude starts every server there.
-On agy, Patchbay starts each server itself, where its definition says, and serves it to agy through a proxy on
+On agy, LitPath starts each server itself, where its definition says, and serves it to agy through a proxy on
 loopback, so agy is handed only an address for each, in a file in that run's own folder that the run is refused from
 reading or searching. A server over the older SSE transport cannot run on agy.
 
@@ -106,7 +106,7 @@ workspace, as for a tool ticked on the node.
   meant to have.
 - **Only the workspace's server tools.** Built-in tools such as Bash, Read or WebFetch, and the email's own tools, are
   not granted by a skill. A node's own settings give those. The inspector lists any a ticked skill names, as left out.
-- **The run gets no `allowed-tools`.** Patchbay removes the key from the copy of the library a run is handed, so the
+- **The run gets no `allowed-tools`.** LitPath removes the key from the copy of the library a run is handed, so the
   agent cannot grant a skill's list itself.
 - **Editing a skill's `allowed-tools` changes every node that ticks it,** in every flow, as editing its text does.
 
@@ -120,13 +120,13 @@ skill list. A tool a skill grants that no server offers is named under the headi
 Write a token into a server's `env` or `headers` as a variable rather than as itself —
 `"Authorization": "Bearer ${CRM_TOKEN}"` — so it stays out of a file you commit, then set its value with **Set…** beside
 the server in the start window's **MCP** tab, or in the inspector. A value set there is kept for that one server in that
-one workspace, encrypted with the key your system keeps for Patchbay (the Keychain on macOS, DPAPI on Windows), in the
+one workspace, encrypted with the key your system keeps for LitPath (the Keychain on macOS, DPAPI on Windows), in the
 app's data rather than the workspace. It is opened only when that server starts — to list its tools, or for a run whose
 node ticks it — and no window shows it again: it can be changed or cleared, not read. Another server naming the same
-variable does not get it. Linux without a keyring has nothing to keep one in, and Patchbay says so rather than keep it
+variable does not get it. Linux without a keyring has nothing to keep one in, and LitPath says so rather than keep it
 in the clear.
 
-A variable is filled from the value set for the server first, then from Patchbay's environment, then from the
+A variable is filled from the value set for the server first, then from LitPath's environment, then from the
 definition's own default, as in `${PORT:-3000}`. An app opened from the Finder or the Dock does not share your
 terminal's environment. VS Code's `${input:id}` is only ever a value set here, shown with the description its file's
 `inputs` give it. A server with a variable none of these fill can still be allowed, but is marked **needs a value**,

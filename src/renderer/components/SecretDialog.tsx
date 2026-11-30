@@ -81,8 +81,8 @@ export function SecretDialog({
             hint={
                 <>
                     Kept encrypted on this computer, for {server} in this workspace alone, and handed to it each time
-                    it starts. It comes before Patchbay’s environment and the definition’s own default. It is not
-                    written into the workspace, and Patchbay does not show it again.
+                    it starts. It comes before LitPath’s environment and the definition’s own default. It is not
+                    written into the workspace, and LitPath does not show it again.
                 </>
             }
             onCancel={onCancel}

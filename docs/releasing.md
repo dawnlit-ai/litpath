@@ -35,33 +35,33 @@ version, which nightlies count from.
 Mac builds are signed with one self-signed certificate, held in the repository's secrets. It vouches for nothing — a
 certificate Apple vouches for costs a yearly fee, which is why a first launch needs **Open Anyway** — but without a
 signature a downloaded Mac build is refused as damaged, and macOS files the permission to control Outlook under the
-certificate and the bundle ID, `com.dawnlit.patchbay`. Replacing either asks every Mac user for that permission again,
+certificate and the bundle ID, `com.dawnlit.litpath`. Replacing either asks every Mac user for that permission again,
 so make the certificate once, and keep a copy somewhere other than GitHub.
 
 To make it, with OpenSSL (Git Bash has it):
 
 ```bash
-cat > patchbay-signing.cnf <<'EOF'
+cat > litpath-signing.cnf <<'EOF'
 [req]
 distinguished_name = dn
 x509_extensions = ext
 prompt = no
 [dn]
-CN = Dawnlit Patchbay
+CN = Dawnlit LitPath
 [ext]
 keyUsage = critical, digitalSignature
 extendedKeyUsage = critical, codeSigning
 basicConstraints = critical, CA:false
 EOF
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config patchbay-signing.cnf \
-  -keyout patchbay-signing.key -out patchbay-signing.crt
-openssl pkcs12 -export -inkey patchbay-signing.key -in patchbay-signing.crt -out patchbay-signing.p12 \
+openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config litpath-signing.cnf \
+  -keyout litpath-signing.key -out litpath-signing.crt
+openssl pkcs12 -export -inkey litpath-signing.key -in litpath-signing.crt -out litpath-signing.p12 \
   -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1
-base64 -w0 patchbay-signing.p12 > patchbay-signing.p12.b64
+base64 -w0 litpath-signing.p12 > litpath-signing.p12.b64
 ```
 
 The last three options to `pkcs12` make a file macOS's keychain can read; it asks for a password to protect it with.
-Under the repository's **Settings → Secrets and variables → Actions**, save what `patchbay-signing.p12.b64` holds as
+Under the repository's **Settings → Secrets and variables → Actions**, save what `litpath-signing.p12.b64` holds as
 `MACOS_SIGNING_CERTIFICATE`, and that password as `MACOS_SIGNING_PASSWORD`. Then move the files off this machine to
 somewhere safe. Without the secret, the Mac builds fail rather than publish something no one else could open.
 

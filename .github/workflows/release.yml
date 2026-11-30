@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   prepare:
-    if: github.repository == 'dawnlit-ai/patchbay'
+    if: github.repository == 'dawnlit-ai/litpath'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -39,7 +39,7 @@ jobs:
       - name: Draft the release
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "Patchbay ${{ steps.version.outputs.version }}" --generate-notes
+            --title "LitPath ${{ steps.version.outputs.version }}" --generate-notes
 
   build:
     needs: prepare
