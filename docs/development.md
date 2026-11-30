@@ -13,9 +13,10 @@ npm start
 > **npm 12 blocks dependency lifecycle scripts by default.** The ones this project
 > allows or refuses are declared in `allowScripts` in `package.json`; run
 > `npm install-scripts ls` to review what is still blocked. The project's own
-> `postinstall` downloads the Electron binary. `@dawnlit/outlook-bridge` links in
-> from the sibling `../outlook-bridge` checkout with its `prepare` build refused,
-> so after changing it, run `npm run build` there.
+> `postinstall` downloads the Electron binary. `@dawnlit/outlook-bridge` and
+> `@dawnlit/agent-harness` link in from the sibling `../outlook-bridge` and
+> `../agent-harness` checkouts with their `prepare` builds refused, so after
+> changing either, run `npm run build` there.
 
 A copy run from source does not update itself.
 

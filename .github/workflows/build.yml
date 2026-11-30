@@ -56,11 +56,15 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           path: litpath
-      # The `file:../outlook-bridge` dependency wants the sibling checkout.
+      # The `file:../outlook-bridge` and `file:../agent-harness` dependencies want the sibling checkouts.
       - uses: actions/checkout@v7
         with:
           repository: dawnlit-ai/outlook-bridge
           path: outlook-bridge
+      - uses: actions/checkout@v7
+        with:
+          repository: dawnlit-ai/agent-harness
+          path: agent-harness
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -78,6 +82,10 @@ jobs:
 
       - name: Build outlook-bridge
         working-directory: outlook-bridge
+        run: npm install && npm run build
+
+      - name: Build agent-harness
+        working-directory: agent-harness
         run: npm install && npm run build
 
       - name: Install
