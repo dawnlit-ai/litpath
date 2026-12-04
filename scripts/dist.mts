@@ -10,8 +10,8 @@
  *                                            which `electron-forge package --arch=arm64`
  *                                            made; x64 or arm64, with either of the above
  *
- * The channel follows the version: `0.2.0` goes out on `<os>-<arch>`, and
- * `0.2.0-nightly.<stamp>` on `<os>-<arch>-nightly` — the names the app asks for.
+ * The channel follows the version: `0.2.0` goes out on `<os>-<arch>-litpath`, and
+ * `0.2.0-nightly.<stamp>` on `<os>-<arch>-litpath-nightly` — the names the app asks for.
  *
  * Environment:
  *   VPK                     the vpk tool, if not on PATH; a .dll runs through dotnet
@@ -35,7 +35,8 @@ const arch = archAt >= 0 ? process.argv[archAt + 1] : process.arch;
 // The two the app asks for an update channel by (src/main/updates.ts).
 if (arch !== 'x64' && arch !== 'arm64') throw new Error(`There are no LitPath releases for ${arch}; --arch takes x64 or arm64.`);
 const rid = `${os}-${arch}`;
-const channel = nightly ? `${rid}-nightly` : rid;
+// Never the plain `<os>-<arch>`: Patchbay's releases are on that, and its installs still read this repository.
+const channel = nightly ? `${rid}-litpath-nightly` : `${rid}-litpath`;
 
 const packDir =
     os === 'win'

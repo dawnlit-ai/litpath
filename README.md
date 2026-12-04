@@ -51,12 +51,12 @@ never on a test run.
 [release](https://github.com/dawnlit-ai/litpath/releases) here carries the same zips, one for each platform. There is
 no installer.
 
-| Platform               | Zip                               |
-|------------------------|-----------------------------------|
-| Windows                | `LitPath-win-x64-Portable.zip`   |
-| Windows on Arm         | `LitPath-win-arm64-Portable.zip` |
-| Mac with Apple silicon | `LitPath-osx-arm64-Portable.zip` |
-| Intel Mac              | `LitPath-osx-x64-Portable.zip`   |
+| Platform               | Zip                                      |
+|------------------------|------------------------------------------|
+| Windows                | `LitPath-win-x64-litpath-Portable.zip`   |
+| Windows on Arm         | `LitPath-win-arm64-litpath-Portable.zip` |
+| Mac with Apple silicon | `LitPath-osx-arm64-litpath-Portable.zip` |
+| Intel Mac              | `LitPath-osx-x64-litpath-Portable.zip`   |
 
 **Windows.** Unzip it somewhere you can write to — not Program Files — and open `LitPath.exe`. The build is not
 signed, so the first time, SmartScreen says Windows *protected your PC*: **More info → Run anyway**. Removing LitPath

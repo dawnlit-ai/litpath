@@ -21,10 +21,15 @@ const CHECK_EVERY_MS = 4 * 3_600_000;
  */
 const FEED_FLAG = '--update-feed=';
 
-/** Velopack's name for what this build runs on. Each channel's feed is published under it. */
+/**
+ * The Stable channel for what this build runs on, as scripts/dist.mts names it; each channel's feed is published
+ * under its name. `-litpath` keeps it apart from Patchbay's plain `<os>-<arch>`: Patchbay installs still read this
+ * repository's releases, through GitHub's redirect from its old name, and are offered whatever their channel holds,
+ * whichever app packed it.
+ */
 function platformChannel(): string | null {
     const os = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : null;
-    return os && (process.arch === 'x64' || process.arch === 'arm64') ? `${os}-${process.arch}` : null;
+    return os && (process.arch === 'x64' || process.arch === 'arm64') ? `${os}-${process.arch}-litpath` : null;
 }
 
 function manager(channel: UpdateChannel): UpdateManager {
