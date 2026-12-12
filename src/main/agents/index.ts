@@ -1,4 +1,4 @@
-import { clock, createAgentHarness, locateAgent } from '@dawnlit/agent-harness';
+import { clock, createAgentHarness } from '@dawnlit/agent-harness';
 import type { AgentStatus, ModelOption } from '@shared/ipc';
 import { AGENT_NAMES } from '@shared/settings';
 import { now } from '@shared/trace';
@@ -54,8 +54,9 @@ export interface Agents {
 
 export function createAgents(host: AgentHost): Agents {
     // Where each CLI is, and its models, sign-in and usage.
+    // The harness knows Codex too, which this app does not run: it names no path for it.
     const harness = createAgentHarness({
-        executable: (id) => (id === 'claude' ? host.claudeExecutable() : host.agyExecutable()),
+        executable: (id) => (id === 'claude' ? host.claudeExecutable() : id === 'agy' ? host.agyExecutable() : undefined),
     });
     const claude = claudeBackend(host, harness);
     // Claude's models carry no prefix, so it takes whatever the others do not claim.
@@ -154,7 +155,7 @@ export function createAgents(host: AgentHost): Agents {
             return check;
         },
         lastStatus: (id) => found.get(id) ?? null,
-        detect: (id) => (id === 'claude' || id === 'agy' ? locateAgent(id) : null),
+        detect: (id) => (id === 'claude' || id === 'agy' ? harness.detect(id) : null),
         test: (id, path) =>
             id === 'claude' || id === 'agy'
                 ? harness.test(id, path)
