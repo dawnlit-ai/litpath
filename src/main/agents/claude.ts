@@ -113,6 +113,10 @@ async function runClaude(harness: AgentHarness, host: AgentHost, request: AgentR
         // machine's Claude Code config and behave differently on another desktop.
         strictMcpConfig: true,
         mcpServers,
+        // On the command line, which any Claude Code the user installed reads. From
+        // Agent SDK 0.3.336 the default is stdin, which needs Claude Code 2.1.326 or
+        // newer. The servers' env and headers are then on the command line too.
+        mcpServersDelivery: 'argv',
         // Without a parent Claude Code session's variables, which would tell the CLI it
         // runs inside that session, and with the tool folders on the PATH, where Claude
         // Code finds each server's command and the server inherits it.
