@@ -15,6 +15,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { withToolPath } from '@dawnlit/agent-harness';
 import { errorMessage } from '@shared/util';
+import { serveOnLoopback } from './loopback';
 import { unquoteKeys } from './quotedKeys';
 import type { AgentMcpServer } from './types';
 
@@ -84,13 +85,15 @@ export interface ProxiedServer {
 
 /**
  * `upstream`, started or reached now, and a server that passes requests on to it.
- * `onUnquoted` hears of each tool call whose arguments lost quotes, with the keys.
+ * `onUnquoted` hears of each tool call whose arguments lost quotes, with the keys;
+ * `onCall`, of every tool call, before it is passed on.
  */
 export async function proxyServer(
     name: string,
     upstream: Exclude<AgentMcpServer, { type: 'sse' }>,
     defaultCwd: string,
     onUnquoted: (tool: string, keys: string[]) => void,
+    onCall?: (tool: string) => void,
 ): Promise<ProxiedServer> {
     const client = await connect(name, upstream, defaultCwd);
     const offers = client.getServerCapabilities() ?? {};
@@ -110,6 +113,7 @@ export async function proxyServer(
     if (offers.tools) {
         server.setRequestHandler(ListToolsRequestSchema, (request, {signal}) => client.listTools(request.params, {signal}));
         server.setRequestHandler(CallToolRequestSchema, async (request, {signal}) => {
+            onCall?.(request.params.name);
             const {value, unquoted} = unquoteKeys(request.params.arguments ?? {});
             if (unquoted.length > 0) onUnquoted(request.params.name, unquoted);
             return client.callTool({...request.params, arguments: value as Record<string, unknown>}, undefined, {
@@ -129,4 +133,54 @@ export async function proxyServer(
         server.setRequestHandler(GetPromptRequestSchema, (request, {signal}) => client.getPrompt(request.params, {signal}));
     }
     return {server, close: () => client.close()};
+}
+
+/**
+ * Each of a run's MCP servers, started or reached by this app and served to the
+ * agent CLI on loopback, by name: the address the CLI is told. The servers'
+ * commands, env and headers stay in this app. `agent` is what the refusal of an
+ * SSE server names, which the proxy cannot reach. `onCall` hears of every tool
+ * call, whether or not the CLI reports it.
+ */
+export async function proxyServers(
+    servers: Record<string, AgentMcpServer>,
+    defaultCwd: string,
+    agent: string,
+    onUnquoted: (server: string, tool: string, keys: string[]) => void,
+    onCall?: (server: string, tool: string) => void,
+): Promise<{ urls: Record<string, string>; close(): Promise<void> }> {
+    // Before any is started, so a step that cannot run starts nothing.
+    for (const [name, server] of Object.entries(servers)) {
+        if (server.type === 'sse') {
+            throw new Error(
+                `MCP server "${name}" uses the older SSE transport, which ${agent} does not support. ` +
+                'Point it at a Streamable HTTP endpoint (type "http"), or pick a Claude model for this node.',
+            );
+        }
+    }
+    const urls: Record<string, string> = {};
+    const closers: (() => Promise<void>)[] = [];
+    const close = async (): Promise<void> => {
+        await Promise.all(closers.map((c) => c().catch(() => undefined)));
+    };
+    try {
+        for (const [name, server] of Object.entries(servers)) {
+            if (server.type === 'sse') continue;
+            const proxied = await proxyServer(
+                name,
+                server,
+                defaultCwd,
+                (tool, keys) => onUnquoted(name, tool, keys),
+                onCall && ((tool) => onCall(name, tool)),
+            );
+            closers.push(proxied.close);
+            const hosted = await serveOnLoopback(proxied.server);
+            closers.push(hosted.close);
+            urls[name] = hosted.url;
+        }
+    } catch (e) {
+        await close();
+        throw e;
+    }
+    return {urls, close};
 }

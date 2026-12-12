@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -27,9 +26,9 @@ import type { ModelOption } from '@shared/ipc';
 import { now, truncate } from '@shared/trace';
 import { errorMessage } from '@shared/util';
 import { blockEvent, liveBlock } from './agentTrace';
-import { serveOnLoopback } from './loopback';
-import { proxyServer } from './mcpProxy';
+import { proxyServers } from './mcpProxy';
 import { unquoteKeys } from './quotedKeys';
+import { copySkills, skillPluginNames, skillRef } from './skillCopies';
 import type { AgentBackend, AgentMcpServer, AgentRunRequest, AgentRunResult } from './types';
 
 /**
@@ -201,33 +200,8 @@ async function pluginServers(
     defaultCwd: string,
     onUnquoted: (server: string, tool: string, keys: string[]) => void,
 ): Promise<{ config: Record<string, unknown>; close(): Promise<void> }> {
-    // Before any is started, so a step that cannot run starts nothing.
-    for (const [name, server] of Object.entries(servers)) {
-        if (server.type === 'sse') {
-            throw new Error(
-                `MCP server "${name}" uses the older SSE transport, which agy does not support. ` +
-                'Point it at a Streamable HTTP endpoint (type "http"), or pick a Claude model for this node.',
-            );
-        }
-    }
-    const config: Record<string, unknown> = {};
-    const closers: (() => Promise<void>)[] = [];
-    const close = async (): Promise<void> => {
-        await Promise.all(closers.map((c) => c().catch(() => undefined)));
-    };
-    try {
-        for (const [name, server] of Object.entries(servers)) {
-            if (server.type === 'sse') continue;
-            const proxied = await proxyServer(name, server, defaultCwd, (tool, keys) => onUnquoted(name, tool, keys));
-            closers.push(proxied.close);
-            const hosted = await serveOnLoopback(proxied.server);
-            closers.push(hosted.close);
-            config[name] = {serverUrl: hosted.url};
-        }
-    } catch (e) {
-        await close();
-        throw e;
-    }
+    const {urls, close} = await proxyServers(servers, defaultCwd, 'agy', onUnquoted);
+    const config = Object.fromEntries(Object.entries(urls).map(([name, url]) => [name, {serverUrl: url}]));
     return {config, close};
 }
 
@@ -238,28 +212,6 @@ function mcpGrants(allowedTools: string[], servers: string[]): string[] {
         if (!server) return [];
         return [`${agyServer(server)}/${entry === `mcp__${server}` ? '*' : entry.slice(`mcp__${server}__`.length)}`];
     });
-}
-
-/** A skill as Claude names it: `<plugin>:<name>`. */
-function skillRef(ref: string): { plugin?: string; name: string } {
-    const colon = ref.indexOf(':');
-    return colon < 0 ? {name: ref} : {plugin: ref.slice(0, colon), name: ref.slice(colon + 1)};
-}
-
-/**
- * Each skill the run may use, copied from the plugin folders the request names
- * to where agy finds skills: `.agents/skills/<name>`.
- */
-async function copySkills(request: AgentRunRequest, workspace: string): Promise<string[]> {
-    const copied: string[] = [];
-    for (const ref of request.skills ?? []) {
-        const {name} = skillRef(ref);
-        const from = request.skillPlugins?.map((p) => join(p, 'skills', name)).find((p) => existsSync(p));
-        if (!from) continue;
-        await cp(from, join(workspace, '.agents', 'skills', name), {recursive: true, dereference: true});
-        copied.push(name);
-    }
-    return copied;
 }
 
 /** How the node's Claude wording maps onto agy, after its prompt. */
@@ -353,7 +305,7 @@ async function runAgy(harness: AgentHarness, request: AgentRunRequest): Promise<
         const serverNames = Object.keys(request.mcpServers ?? {});
         const skills = await copySkills(request, workspace);
         const follow = (request.followSkills ?? []).map((ref) => skillRef(ref).name).filter((name) => skills.includes(name));
-        const pluginNames = [...new Set((request.skills ?? []).flatMap((ref) => skillRef(ref).plugin ?? []))];
+        const pluginNames = skillPluginNames(request);
         // A step held to its folders reads those alone, not the folder it was started from.
         const folders = request.folders
             ? [...new Set(request.folders.read)]

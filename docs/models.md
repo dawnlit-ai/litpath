@@ -1,8 +1,8 @@
 # Models and agents
 
-LitPath runs your nodes on agents you install yourself: Claude Code, the Antigravity CLI (`agy`), or both. Neither
-is required — LitPath opens and you can build flows without them — but a Categorizer, Extractor or Processor runs on
-one, so installing at least one is recommended. A Categorizer can also run on [Jev](#jev), TypeSafe AI's model, with
+LitPath runs your nodes on agents you install yourself: Claude Code, the Antigravity CLI (`agy`), the Codex CLI
+(`codex`), or any of them together. None is required — LitPath opens and you can build flows without them — but a
+Categorizer, Extractor or Processor runs on one, so installing at least one is recommended. A Categorizer can also run on [Jev](#jev), TypeSafe AI's model, with
 an API key. **Settings → Agents** shows each one's version, whether it is signed in, and how much of its plan's 5-hour
 and weekly limits it has used.
 
@@ -80,12 +80,42 @@ Gemini 4 sometimes writes a key with a space or a stop in it with quotes kept in
 every MCP tool call: it runs the node's servers itself and serves each to agy through a proxy that unquotes the keys
 before the tool reads them. The trace notes each time it did.
 
+## Codex
+
+The Codex CLI runs a node on OpenAI's models — those your Codex account lists — which spend your Codex plan's limits
+rather than your Claude plan. Codex's limit belongs to the whole account, so once it is reached every Codex model is
+passed over until it lifts. A step on the last model of its list fails then rather than waiting for it, since the
+limit may not lift for days.
+
+Install it and sign in with `codex login`. It is found where its installer puts it, on the PATH, or at the path set
+under **Settings → Agents**. Its models join the model lists marked *· codex*, each with the reasoning levels Codex
+lists for it.
+
+Each run starts in a folder of its own, holding the node's skills where Codex reads them, and with none of your own
+Codex config: the MCP servers, plugins, hooks and rules you keep in `~/.codex` stay yours. LitPath runs the node's
+servers itself and serves each to Codex through a proxy on loopback, offering only the tools the node ticks, so no
+permission rule is needed. Codex's ChatGPT connectors, plugins, browser and computer use, memories and subagents are
+switched off for the run, and so is web search.
+
+Codex reads files only through its shell, so its shell is what a node's folders hold: Codex's own sandbox lets it read
+in the folders the node ticks, write in those it may write in, and reach nothing else, with no network. Tick
+**Run commands** and its shell reads anywhere and reaches the network, as Claude's does, though it still writes only in
+the node's folders, the run's scratch folder and the temp folder.
+
+A step's result is held to its schema by Codex's structured output, which is stricter than a schema may be: every
+field present, no key left open. LitPath rewords the schema for it — an optional field may be null, an open object is
+asked for as JSON text — and reads the answer back into the schema's own shape, so a schema needs no change for Codex.
+
+Codex does not report a tool it calls from inside its own tools, nor a command its sandbox refuses, so the trace may
+leave one out. A call to one of the node's servers is still noted, as LitPath's proxy sees it, and still counts as the
+step having changed something.
+
 ## Jev
 
 [Jev](https://typesafe.ai) is TypeSafe AI's model. It writes no text: asked a question with named answers, it gives
 each answer a probability. That is exactly a Categorizer's question, so a Categorizer can run on it — and no other
 node can, or is offered its models. It is much cheaper and faster than an agent for the one call a Categorizer makes,
-and it spends neither Claude's nor agy's limits, which leaves them to the Processors.
+and it spends none of the CLI agents' limits, which leaves them to the Processors.
 
 It is off until you switch it on under **Settings → Agents**, since each email a Categorizer sorts on it is sent to
 TypeSafe AI. Give it an API key there — kept encrypted on this computer and never shown again — or set

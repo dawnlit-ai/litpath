@@ -1484,7 +1484,7 @@ export function Welcome(): JSX.Element {
                                         reads <code>.mcp.json</code>,{' '}
                                         <code>.vscode/mcp.json</code>, <code>.cursor/mcp.json</code> and{' '}
                                         <code>.gemini/settings.json</code> in the workspace folder. Servers you keep in
-                                        Claude Code or agy for every project stay theirs, and no run is handed
+                                        Claude Code, agy or Codex for every project stay theirs, and no run is handed
                                         them. <b>Create .mcp.json</b> starts one at the top of the workspace.
                                     </div>
                                 )}

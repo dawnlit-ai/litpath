@@ -2,9 +2,9 @@ import type { AgentEvent } from '@dawnlit/agent-harness';
 import { type LiveText, now, type TraceEvent } from '@shared/trace';
 
 /**
- * What both agents' runs say, as the agent harness reads it, shown where Claude
- * and agy show it alike: the block being written, and a reply or its thinking
- * once it is whole.
+ * What the CLI agents' runs say, as the agent harness reads it, shown where
+ * Claude, agy and Codex show it alike: the block being written, and a reply or
+ * its thinking once it is whole.
  */
 
 type Delta = Extract<AgentEvent, { type: 'delta' }>;

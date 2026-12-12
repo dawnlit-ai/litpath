@@ -132,6 +132,7 @@ function newFolderName(folders: FolderSetting[], path: string): string {
 const edits = (s: Settings): unknown => [
     s.claudeExecutablePath,
     s.agyExecutablePath,
+    s.codexExecutablePath,
     s.agents,
     s.pollingEnabled,
     s.maxConcurrentRuns,
@@ -280,7 +281,7 @@ function Usage({usage}: { usage: UsageWindow[] }): JSX.Element | null {
 }
 
 /** The marker each agent's models carry in the model lists. */
-const AGENT_MARKERS: Record<AgentId, string> = {claude: '· claude', agy: '· agy', jev: '· jev'};
+const AGENT_MARKERS: Record<AgentId, string> = {claude: '· claude', agy: '· agy', codex: '· codex', jev: '· jev'};
 
 /** What an agent's models are for, where that is narrower than every step. */
 const AGENT_SCOPES: Partial<Record<AgentId, string>> = {
@@ -289,7 +290,7 @@ const AGENT_SCOPES: Partial<Record<AgentId, string>> = {
 
 /** The executable setting of one agent that is a CLI on this computer. */
 interface AgentExecutable {
-    key: 'claudeExecutablePath' | 'agyExecutablePath';
+    key: 'claudeExecutablePath' | 'agyExecutablePath' | 'codexExecutablePath';
     label: string;
     /** What it is called where the help names it: "Claude Code". */
     program: string;
@@ -304,6 +305,12 @@ const AGENT_EXECUTABLES: Partial<Record<AgentId, AgentExecutable>> = {
         key: 'agyExecutablePath',
         label: 'Antigravity executable',
         program: 'the Antigravity CLI',
+        more: ' Its models join the model lists once it is found and signed in.',
+    },
+    codex: {
+        key: 'codexExecutablePath',
+        label: 'Codex executable',
+        program: 'the Codex CLI',
         more: ' Its models join the model lists once it is found and signed in.',
     },
 };
@@ -720,7 +727,12 @@ export function SettingsPanel({
     }, []);
 
     // Which agents are on, not their order: a move, saved at once, changes nothing worth checking.
-    useEffect(checkAgents, [settings.claudeExecutablePath, settings.agyExecutablePath, switchedOn.toSorted().join()]);
+    useEffect(checkAgents, [
+        settings.claudeExecutablePath,
+        settings.agyExecutablePath,
+        settings.codexExecutablePath,
+        switchedOn.toSorted().join(),
+    ]);
 
     const moveAgent = (from: number, to: number): void =>
         setDraft((d) => {

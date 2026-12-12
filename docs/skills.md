@@ -22,8 +22,8 @@ holds — nothing, if it has none yet.
 
 A run is handed a copy of the library, as a plugin Claude knows as `workspace`, so a trace shows a step loading
 `workspace:<name>`. A skill saved while a run is under way reaches the next run, not that one. A workspace with no
-skills gives its steps none, and no Skill tool. On an agy model, the skills are copied to where agy reads them, and the
-step is told which to read first.
+skills gives its steps none, and no Skill tool. On an agy or Codex model, the skills are copied to where that agent reads
+them, and the step is told which to read first.
 
 ### Managing skills
 
@@ -61,8 +61,8 @@ tab or the inspector. Editing what a server starts asks again. An [exported](flo
 workspace carries these files, or the ones its `.litpath/export/` holds instead, and is allowed afresh wherever it is
 opened.
 
-Servers you keep for every project in an agent itself — `claude mcp add --scope user`, or agy's own settings — stay
-that agent's, for its own sessions. No run is handed them: a run starts with only the servers its node ticks.
+Servers you keep for every project in an agent itself — `claude mcp add --scope user`, agy's own settings, or
+Codex's `config.toml` — stay that agent's, for its own sessions. No run is handed them: a run starts with only the servers its node ticks.
 
 The start window's **MCP** tab lists the workspace's servers with their state, which flows tick their tools, and
 (once allowed) the tools each offers. From there you can allow or block them, open or create `.mcp.json`, or see any
@@ -74,7 +74,8 @@ leaves by its error port saying which, rather than running without the tools it 
 Claude model whose server's definition sets a `cwd` other than the workspace folder: Claude starts every server there.
 On agy, LitPath starts each server itself, where its definition says, and serves it to agy through a proxy on
 loopback, so agy is handed only an address for each, in a file in that run's own folder that the run is refused from
-reading or searching. A server over the older SSE transport cannot run on agy.
+reading or searching. Codex is served its servers the same way, each address on its command line, and offered only the
+tools the node ticks. A server over the older SSE transport cannot run on agy or Codex.
 
 An app opened from the Finder or the Dock does not have a terminal's PATH, so a server's command — `npx`, `uvx`,
 `node` — is also looked for in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`, both to list its tools and in

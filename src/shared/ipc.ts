@@ -106,7 +106,7 @@ export interface MailboxFolderOption {
     itemCount: number;
 }
 
-/** A model Claude Code, agy or Jev offers, as its own model list names it. */
+/** A model Claude Code, agy, Codex or Jev offers, as its own model list names it. */
 export interface ModelOption {
     /** What a node stores and the run is started with — often an alias, such as `opus`. */
     value: string;
@@ -134,7 +134,7 @@ export interface UsageWindow {
 
 /** How one agent stands, as Settings → Agents shows it: found, which version, and signed in. */
 export interface AgentStatus {
-    /** `claude`, `agy` or `jev`. */
+    /** `claude`, `agy`, `codex` or `jev`. */
     id: string;
     name: string;
     /** The binary a run starts. Empty when none was found. */
@@ -287,15 +287,15 @@ export interface Api {
     agents: {
         /**
          * The models the Claude login offers now, asked of Claude Code rather than written into the app,
-         * then the models agy offers.
+         * then the models agy, Codex and Jev offer, in Settings' order.
          */
         models(): Promise<ModelOption[]>;
         /**
-         * Where a CLI agent — `claude` or `agy` — is found on this computer when Settings names
+         * Where a CLI agent — `claude`, `agy` or `codex` — is found on this computer when Settings names
          * no path: where its installer puts it, else on the PATH. Null when it is nowhere, and for Jev.
          */
         detect(id: AgentId): Promise<string | null>;
-        /** One agent's version, sign-in and usage, asked of it now: `claude`, `agy` or `jev`. */
+        /** One agent's version, sign-in and usage, asked of it now: `claude`, `agy`, `codex` or `jev`. */
         status(id: string): Promise<AgentStatus>;
         /**
          * The status a CLI agent would have at a path typed but not yet saved; empty is the one

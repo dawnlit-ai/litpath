@@ -109,7 +109,7 @@ rather than a fan-out. The nine node kinds:
                     workspace's skills, ticks the \`skills\` it loads first,
                     reads \`inputs\` and gets MCP server tools as a
                     processor does, but it cannot run commands.
-- processor       — runs Claude or agy scoped to one email, with every skill in
+- processor       — runs Claude, agy or Codex scoped to one email, with every skill in
                     the workspace and none from elsewhere. \`skills\` ticks,
                     by name, the ones it loads before anything else.
                     Ports: "done", "review" (it needs a person) and "error".

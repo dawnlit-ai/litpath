@@ -82,13 +82,15 @@ changes to the `dev` branch.
 
 ## Recommended
 
-An agent to run your nodes on — one of these, or both. Neither is required: LitPath opens and you can build flows
-without them, but a Categorizer, Extractor or Processor runs on one. LitPath includes neither.
+An agent to run your nodes on — one of these, or more. None is required: LitPath opens and you can build flows
+without them, but a Categorizer, Extractor or Processor runs on one. LitPath includes none of them.
 
 - **[Claude Code](https://code.claude.com/docs/en/setup), installed and signed in**, with a Claude account or an
   Anthropic API key. LitPath runs the `claude` on your computer and reuses its login.
 - **The Antigravity CLI (`agy`)**, to run nodes on Gemini and the other models it offers. It needs a permission rule
   per tool — see [Models and agents](docs/models.md#agy).
+- **The [Codex CLI](https://developers.openai.com/codex/cli) (`codex`), installed and signed in**, to run nodes on
+  OpenAI's models — see [Models and agents](docs/models.md#codex).
 
 Categorizers can also run on **Jev**, TypeSafe AI's model, with a TypeSafe API key — see
 [Models and agents](docs/models.md#jev).
@@ -117,7 +119,7 @@ again.
 ## Documentation
 
 - [Flows](docs/flows.md) — the nodes in detail, the slots data travels in, and workspaces
-- [Models and agents](docs/models.md) — fallback models, Claude Code, agy, Jev, and what runs cost
+- [Models and agents](docs/models.md) — fallback models, Claude Code, agy, Codex, Jev, and what runs cost
 - [Skills and tools](docs/skills.md) — the workspace's skill library, MCP servers, and the tools a run is handed
 - [Runs and the console](docs/runs.md) — what a run records, and what the app logs outside any run
 - [Letting an agent drive it](docs/agent-control.md) — LitPath's own MCP server

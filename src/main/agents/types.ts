@@ -116,7 +116,7 @@ export interface ChoiceResult extends Omit<AgentRunResult, 'structured'> {
 
 /** One agent a step can run on. */
 export interface AgentBackend {
-    /** What Settings and its status call it: `claude`, `agy` or `jev`. */
+    /** What Settings and its status call it: `claude`, `agy`, `codex` or `jev`. */
     id: AgentId;
 
     /** Whether a node's stored model runs on this agent. */
@@ -144,6 +144,9 @@ export interface AgentHost {
 
     /** The `agy` binary the app names, if it names one. Otherwise it is looked for where agy installs itself. */
     agyExecutable(): string | undefined;
+
+    /** The `codex` binary the app names, if it names one. Otherwise it is looked for where Codex installs itself. */
+    codexExecutable(): string | undefined;
 
     /**
      * Jev's API key, opened, and where it came from ("set in LitPath"). Null when

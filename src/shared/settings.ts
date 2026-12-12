@@ -112,17 +112,19 @@ const DEFAULT_AGENT_CONTROL_PORT = 8787;
 
 /**
  * The agents a step can run on: `claude` takes every model no other agent claims,
- * `agy` those stored as `agy:<id>`, and `jev` TypeSafe AI's, stored by their own
- * names (`jev-latest`), which answer a Categorizer's question and nothing else.
+ * `agy` those stored as `agy:<id>`, `codex` those stored as `codex:<id>`, and
+ * `jev` TypeSafe AI's, stored by their own names (`jev-latest`), which answer a
+ * Categorizer's question and nothing else.
  */
-export type AgentId = 'claude' | 'agy' | 'jev';
+export type AgentId = 'claude' | 'agy' | 'codex' | 'jev';
 
-export const AGENT_IDS: AgentId[] = ['claude', 'agy', 'jev'];
+export const AGENT_IDS: AgentId[] = ['claude', 'agy', 'codex', 'jev'];
 
 /** What Settings and a run's trace call each agent. */
 export const AGENT_NAMES: Record<AgentId, string> = {
     claude: 'Claude by Anthropic',
     agy: 'Antigravity by Google',
+    codex: 'Codex by OpenAI',
     jev: 'Jev by TypeSafe AI',
 };
 
@@ -296,6 +298,8 @@ export interface Settings {
     claudeExecutablePath: string;
     /** The `agy` executable, for nodes on a model marked · agy. Empty looks where agy installs itself. */
     agyExecutablePath: string;
+    /** The `codex` executable, for nodes on a model marked · codex. Empty looks where Codex installs itself. */
+    codexExecutablePath: string;
     /**
      * Every agent, in the order its models are listed: a new node starts on the
      * first one's. One switched off is passed over by every step.
@@ -361,6 +365,7 @@ export function defaultSettings(): Settings {
     return {
         claudeExecutablePath: '',
         agyExecutablePath: '',
+        codexExecutablePath: '',
         agents: agentsInOrder([]),
         pollingEnabled: true,
         maxConcurrentRuns: 3,

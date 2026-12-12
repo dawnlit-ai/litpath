@@ -1479,6 +1479,10 @@ export const DEFAULT_MODEL = 'opus';
 export const AGY_MODEL_PREFIX = 'agy:';
 export const isAgyModel = (model: string): boolean => model.startsWith(AGY_MODEL_PREFIX);
 
+/** A model stored as `codex:<id>` runs through the Codex CLI, on the user's own OpenAI sign-in. */
+export const CODEX_MODEL_PREFIX = 'codex:';
+export const isCodexModel = (model: string): boolean => model.startsWith(CODEX_MODEL_PREFIX);
+
 /**
  * Jev's models — TypeSafe AI's, which answer a question with a probability for
  * each answer rather than write — are stored by their own names: `jev-latest`,
@@ -1487,7 +1491,7 @@ export const isAgyModel = (model: string): boolean => model.startsWith(AGY_MODEL
 export const isJevModel = (model: string): boolean => model.startsWith('jev-');
 
 /** Claude takes every model no other agent claims: its aliases carry no prefix. */
-export const isClaudeModel = (model: string): boolean => !isAgyModel(model) && !isJevModel(model);
+export const isClaudeModel = (model: string): boolean => !isAgyModel(model) && !isCodexModel(model) && !isJevModel(model);
 
 /** Jev answers a Categorizer's question and nothing else: no other node is offered its models. */
 export const takesJev = (kind: NodeKind): boolean => kind === 'categorizer';
@@ -1507,7 +1511,7 @@ export interface OfferedModel {
 /**
  * The model a new node starts on, from the models the agents offer it now, listed
  * in Settings' order: the newest Opus when Claude's come first, else the first one
- * offered — agy's or Jev's, where that agent is listed above Claude, or Claude is
+ * offered — agy's, Codex's or Jev's, where that agent is listed above Claude, or Claude is
  * switched off or not installed. `effort` is the level wanted, kept where the model
  * takes it; otherwise a model that must have one gets its top level. Opus as well
  * while the list is on its way, or when nothing is installed to list any.

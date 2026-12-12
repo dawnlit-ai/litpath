@@ -1,6 +1,6 @@
 import type { JSX, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { isAgyModel, isClaudeModel, isJevModel, type ModelChoice, offeredTo } from '@shared/flow';
+import { isAgyModel, isClaudeModel, isCodexModel, isJevModel, type ModelChoice, offeredTo } from '@shared/flow';
 import type { ModelOption } from '@shared/ipc';
 import { AGENT_NAMES, type AgentId, type Settings } from '@shared/settings';
 
@@ -173,7 +173,7 @@ export function ModelField({
 }): JSX.Element {
     const listed = listedAs(models, value);
     const sameToday = models?.find((m) => m.resolvedModel === value);
-    const agent: AgentId = isAgyModel(value) ? 'agy' : isJevModel(value) ? 'jev' : 'claude';
+    const agent: AgentId = isAgyModel(value) ? 'agy' : isCodexModel(value) ? 'codex' : isJevModel(value) ? 'jev' : 'claude';
     let hint: string;
     if (error) hint = `Could not ask the agents which models they offer: ${error}`;
     else if (!models) hint = 'Asking the agents…';
@@ -185,6 +185,8 @@ export function ModelField({
         hint = `${AGENT_NAMES[agent]} is switched off in Settings → Agents, so the step passes ${value} over. The node keeps it meanwhile.`;
     } else if (agent === 'jev') {
         hint = `${value} is not among the models Jev lists now. They are listed once a TypeSafe API key is set in Settings → Agents, and a pinned version once it has answered since LitPath started. The node keeps ${value} meanwhile.`;
+    } else if (agent !== 'claude') {
+        hint = `${value} is not among the models ${AGENT_NAMES[agent]} lists now. They are listed once its CLI is found and signed in: Settings → Agents shows how it stands. The node keeps ${value} meanwhile.`;
     }
     // Claude lists nothing at all while Claude Code is missing; any model no other agent claims is its.
     else if (models.every((m) => !isClaudeModel(m.value))) {

@@ -4,6 +4,7 @@ import { AGENT_NAMES } from '@shared/settings';
 import { now } from '@shared/trace';
 import { agyBackend } from './agy';
 import { claudeBackend } from './claude';
+import { codexBackend } from './codex';
 import { choicePrompt, choiceSchema, readChoice } from './decision';
 import { jevBackend } from './jev';
 import type { AgentBackend, AgentHost, AgentRunRequest, AgentRunResult, ChoiceRequest, ChoiceResult } from './types';
@@ -52,15 +53,21 @@ export interface Agents {
     lastStatus(id: string): AgentStatus | null;
 }
 
+/** The agents that are a CLI on this computer, each at the path Settings names or where it is found. */
+type CliAgent = 'claude' | 'agy' | 'codex';
+
 export function createAgents(host: AgentHost): Agents {
     // Where each CLI is, and its models, sign-in and usage.
-    // The harness knows Codex too, which this app does not run: it names no path for it.
-    const harness = createAgentHarness({
-        executable: (id) => (id === 'claude' ? host.claudeExecutable() : id === 'agy' ? host.agyExecutable() : undefined),
-    });
+    const executables: Record<CliAgent, () => string | undefined> = {
+        claude: host.claudeExecutable,
+        agy: host.agyExecutable,
+        codex: host.codexExecutable,
+    };
+    const isCli = (id: string): id is CliAgent => id in executables;
+    const harness = createAgentHarness({executable: (id) => (isCli(id) ? executables[id]() : undefined)});
     const claude = claudeBackend(host, harness);
     // Claude's models carry no prefix, so it takes whatever the others do not claim.
-    const others: AgentBackend[] = [agyBackend(harness), jevBackend(host)];
+    const others: AgentBackend[] = [agyBackend(harness), codexBackend(harness), jevBackend(host)];
     const backendFor = (model: string): AgentBackend => others.find((b) => b.owns(model)) ?? claude;
     const backends = [claude, ...others];
     const switchedOn = (backend: AgentBackend): boolean =>
@@ -155,10 +162,8 @@ export function createAgents(host: AgentHost): Agents {
             return check;
         },
         lastStatus: (id) => found.get(id) ?? null,
-        detect: (id) => (id === 'claude' || id === 'agy' ? harness.detect(id) : null),
+        detect: (id) => (isCli(id) ? harness.detect(id) : null),
         test: (id, path) =>
-            id === 'claude' || id === 'agy'
-                ? harness.test(id, path)
-                : Promise.reject(new Error(`${id} is not an agent with an executable.`)),
+            isCli(id) ? harness.test(id, path) : Promise.reject(new Error(`${id} is not an agent with an executable.`)),
     };
 }
