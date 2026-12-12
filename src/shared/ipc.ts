@@ -112,6 +112,8 @@ export interface ModelOption {
     value: string;
     /** The model that alias stands for today, e.g. `claude-opus-5-5`. */
     resolvedModel?: string;
+    /** Other values a node may have stored that run as this one does, as agy's other Orchestrators do. */
+    aliases?: string[];
     displayName: string;
     description: string;
     /** The effort levels this model takes, as Claude Code lists them. Empty when it takes none. */

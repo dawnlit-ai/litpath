@@ -139,9 +139,14 @@ export function useModels(): Models {
     };
 }
 
+/** The list's entry a node's model is listed as: its own, or the one it runs as, as agy's Orchestrators all run as one. */
+function listedAs(models: ModelOption[] | null, value: string): ModelOption | undefined {
+    return models?.find((m) => m.value === value || m.aliases?.includes(value));
+}
+
 /** The list's entry for a node's model: by its own name, or a pinned id an alias stands for today. */
 export function findModel(models: ModelOption[] | null, value: string): ModelOption | undefined {
-    return models?.find((m) => m.value === value) ?? models?.find((m) => m.resolvedModel === value);
+    return listedAs(models, value) ?? models?.find((m) => m.resolvedModel === value);
 }
 
 /** A model as a sentence names it: its name in the list, and its level when it has one set. */
@@ -166,7 +171,7 @@ export function ModelField({
     jev: boolean;
     onChange(model: string): void;
 }): JSX.Element {
-    const listed = models?.find((m) => m.value === value);
+    const listed = listedAs(models, value);
     const sameToday = models?.find((m) => m.resolvedModel === value);
     const agent: AgentId = isAgyModel(value) ? 'agy' : isJevModel(value) ? 'jev' : 'claude';
     let hint: string;
@@ -188,7 +193,7 @@ export function ModelField({
 
     return (
         <Field label={label} hint={hint}>
-            <select value={value} onChange={(e) => onChange(e.target.value)}>
+            <select value={listed?.value ?? value} onChange={(e) => onChange(e.target.value)}>
                 {!listed && <option value={value}>{value}</option>}
                 {models?.map((m) => (
                     <option key={m.value} value={m.value} title={m.description}>

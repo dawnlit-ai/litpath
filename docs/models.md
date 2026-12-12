@@ -59,6 +59,10 @@ Install it and sign in. It is found where it installs itself, in `~/.local/bin`,
 **Settings → Agents**. Its models join the model lists marked *· agy*, each with the effort levels agy lists it at;
 agy gives them no default level, so a node on one always names its level.
 
+agy's Orchestrators are listed once, as *Orchestrator · agy*, which takes no level: one model plans and another carries
+the plan out, the two you set in agy's own `/model`. agy lists one Orchestrator per planner it offers, but whichever
+is started plans with the one `/model` sets, so a node saved on any of them runs the same way.
+
 Each run gets a workspace of its own holding the node's skills and servers, with a hook that refuses every tool the
 node was not given — agy's shell, browser and web search included. The hook can refuse but not grant: headless, agy
 calls an MCP tool only when its own settings allow it, so **each tool a node uses needs a rule** under

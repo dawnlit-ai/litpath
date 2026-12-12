@@ -10,6 +10,7 @@ import {
     type AgentResult,
     type AgentToolCall,
     agyHome,
+    agyModelChoices,
     agyQuotaGroup,
     agyRule,
     agySettingsFile,
@@ -17,6 +18,7 @@ import {
     clock,
     type CommandOptions,
     type Exited,
+    isAgyOrchestrator,
     pathSpellings,
     runCommand,
 } from '@dawnlit/agent-harness';
@@ -165,6 +167,26 @@ function agyOption(model: AgentModel): ModelOption {
         // agy refuses a model listed by level unless the run names one.
         effortRequired: model.effortRequired ?? false,
     };
+}
+
+/**
+ * agy's models as the lists show them, its Orchestrators as one entry, as agy's
+ * own /model shows them. Whichever is started plans with the planner set in agy's
+ * /model, so they run alike: a node stored on another finds the entry by its aliases.
+ */
+function agyOptions(models: AgentModel[]): ModelOption[] {
+    const orchestrators = models.filter((m) => isAgyOrchestrator(m.id)).map((m) => `${AGY_MODEL_PREFIX}${m.id}`);
+    return agyModelChoices(models).map((model) => {
+        const option = agyOption(model);
+        if (!isAgyOrchestrator(model.id)) return option;
+        return {
+            ...option,
+            description:
+                `One of agy's models plans and another carries the plan out: the two set in agy's own /model, whichever Orchestrator agy lists. ` +
+                `Through the Antigravity CLI (agy), on its own Google login and quota. Each MCP tool a step calls needs a rule in ${AGY_SETTINGS}, and a step that runs commands or writes files cannot run on it.`,
+            aliases: orchestrators.filter((id) => id !== option.value),
+        };
+    });
 }
 
 /**
@@ -566,7 +588,7 @@ export function agyBackend(harness: AgentHarness): AgentBackend {
         id: 'agy',
         owns: isAgyModel,
         // None while agy is not installed or not signed in, never a failure.
-        listModels: () => harness.models('agy').then((models) => models.map(agyOption), () => []),
+        listModels: () => harness.models('agy').then(agyOptions, () => []),
         heldUntil: (model) => harness.heldUntil('agy', model.slice(AGY_MODEL_PREFIX.length)),
         status: () => harness.status('agy'),
         run: (request) => runAgy(harness, request),
