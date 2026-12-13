@@ -38,8 +38,8 @@ import {
     type ReturnConfig,
     routeLabel,
     ruleFields,
-    schemaRef,
     sameSlotType,
+    schemaRef,
     type Schemas,
     type SendConfig,
     shortId,
@@ -47,10 +47,10 @@ import {
     slotNameFor,
     slotTypeLabel,
     stepModels,
-    type SwitchConfig,
-    type SwitchRoute,
     type SubflowConfig,
     subflowOutcomes,
+    type SwitchConfig,
+    type SwitchRoute,
     type SwitchRule,
     takesJev,
     type TerminalConfig,
@@ -2364,7 +2364,8 @@ function SubflowFields({node, config, patch, available, flows, schemas}: Edits<S
                 </div>
                 {offered.length === 0 && (
                     <div className="hint block">
-                        No flow here is a sub-flow yet. Make one: a new flow that starts at an Input and ends at Returns.
+                        No flow here is a sub-flow yet. Make one: a new flow that starts at an Input and ends at
+                        Returns.
                     </div>
                 )}
             </Section>
@@ -2385,7 +2386,8 @@ function SubflowFields({node, config, patch, available, flows, schemas}: Edits<S
                                     <option value="">
                                         {fits.length > 0 ? 'Pick a slot…' : `No ${slotTypeLabel(slot.type)} reaches here`}
                                     </option>
-                                    {from && !fits.includes(from) && <option value={from}>{from} (does not fit)</option>}
+                                    {from && !fits.includes(from) &&
+                                        <option value={from}>{from} (does not fit)</option>}
                                     {fits.map((name) => (
                                         <option key={name} value={name}>
                                             {name}

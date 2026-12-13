@@ -2,13 +2,13 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents
 import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
 import {
+    type FlowKind,
     type InboxFolderOption,
     IPC,
     type MailboxFolderOption,
-    type FlowKind,
     type OpenWhere,
-    type RunFocus,
     type OutlookDrag,
+    type RunFocus,
     type WorkspaceChange,
     type WorkspaceInfo,
 } from '@shared/ipc';
@@ -473,6 +473,11 @@ export function registerIpc(): void {
     handle(IPC.engineTestRun, (flowId: string, nodeId: string, email: EmailEnvelope) =>
         getWatcher().enqueueManual(flowId, nodeId, email),
     );
+    handle(IPC.engineTestSubflow, async (flowId: string, fromRunId: string, inputs: Record<string, unknown>) => {
+        const from = traceStore.getRun(fromRunId);
+        if (!from) throw new Error('That run is no longer stored, so its email cannot be found again.');
+        return getWatcher().enqueueSubflow(flowId, await outlook.refind(from.email), inputs);
+    });
     handle(IPC.engineCancel, (runId: string) => getWatcher().cancel(runId));
 
     handleWindow(IPC.windowMinimize, (win) => win.minimize());
@@ -522,6 +527,10 @@ export function registerIpc(): void {
         const flow = flowStore.getFlow(run.flowId);
         if (!flow) throw new Error(`“${run.flowName}”, the flow it ran in, has been deleted.`);
         const trigger = flow.nodes.find((n) => n.id === run.path[0]);
+        // A sub-flow run on its own goes again from its Input, given what it was given.
+        if (trigger?.kind === 'subflow.input') {
+            return getWatcher().enqueueSubflow(flow.id, await outlook.refind(run.email), run.passes[0]?.provided ?? {});
+        }
         if (!trigger || !triggerConfig(trigger)) {
             throw new Error(`The trigger it came in by is no longer in “${flow.name}”.`);
         }

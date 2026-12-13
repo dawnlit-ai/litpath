@@ -244,6 +244,10 @@ Sub-flow node that runs it up to date, in every flow. A sub-flow with a problem 
 that runs it, so a flow can't be watched while a sub-flow it runs has one. A run reads every sub-flow it may run as
 it starts, so one edited meanwhile doesn't change it halfway.
 
+The [AI monitor](runs.md#the-ai-monitor) reads the sub-flows a run went through as well as its own flow, and a
+finding about a node in one is marked on that sub-flow's canvas while the run is lit up there, and names the
+sub-flow in the Runs panel.
+
 **Following a run into one.** Double-click a Sub-flow node, or right-click it and choose **Open sub-flow**, or use
 **Open** in its inspector, and the sub-flow opens on a canvas of its own. With a run selected that went through
 that node, the sub-flow's canvas shows that run: the nodes and wires it took in the sub-flow light up, and the one at
@@ -256,8 +260,22 @@ canvas follows it, when it went through the sub-flow.
 **Managing them.** The start window lists sub-flows after the flows, under *Sub-flows*, each saying what it takes,
 the Returns it ends at, and which flows run it; a flow's row says which sub-flows it runs. A sub-flow's canvas says
 in its top bar which flows run it. A sub-flow is never watched itself, and has no *Start watching*. A flow can't
-have both a trigger and an Input. Deleting a sub-flow is refused while a flow runs it, saying which. Continuing a run
-picks up at a Sub-flow node, which runs its sub-flow again from its Input; not at a pass inside one.
+have both a trigger and an Input. Deleting a sub-flow is refused while a flow runs it, saying which.
+
+**Testing one on its own.** A sub-flow's **Test run…**, or **Run on its own…** in the strip above a run lit up on
+it, runs only the sub-flow, from its Input, on the email of a run that went through it, found again in Outlook. It
+is given what that run gave it, as its Input recorded it, shown as JSON you can change first, so you can try it on
+other values without running the flow that runs it. It is a test run like any other: a Send holds its drafts, but a
+Create email drafts and a Move email files. Its drafts count against the sub-flow, not the flow that ran it, so it
+may draft a reply that flow already drafted. It ends at a Return, recorded as the run's disposition, *returned
+Done*, and **Put the email through again** runs it again on the same inputs. A run from before LitPath recorded what
+a sub-flow is given offers its email, with the inputs left for you to type.
+
+**Continuing from inside one.** A run is [continued](runs.md#continuing-a-run-from-a-node) from a pass inside a
+sub-flow as from any other: right-click the pass, nested under its Sub-flow node's in the run's path, or the node on
+the sub-flow's canvas while the run is lit up there. The new run carries the passes before the Sub-flow node, goes
+back into the sub-flow with its passes and slots before that pass, and runs on from there, then on from its Return
+in the flow that ran it.
 
 ## Data on the wire
 

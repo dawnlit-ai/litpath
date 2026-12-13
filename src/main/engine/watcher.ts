@@ -7,11 +7,12 @@ import { getSettings } from '../store/settingsStore';
 import {
     checkSlots,
     EMAIL_SLOT,
+    findInput,
     findTriggers,
-    isSubflow,
     type Flow,
     type FlowNode,
     folderLabel,
+    isSubflow,
     requires,
     soleFolder,
     triggerConfig,
@@ -101,6 +102,8 @@ interface QueueItem {
     trigger: 'poll' | 'manual';
     /** The earlier run this one continues, wound back to the pass it picks up at. */
     continuing?: Rewound;
+    /** A sub-flow run on its own, from its Input: what it is given. */
+    inputs?: Record<string, unknown>;
 }
 
 /** An earlier run wound back to one of its passes, checked against the flow as it now is. */
@@ -346,6 +349,22 @@ export class Watcher {
     }
 
     /**
+     * Queue a run of a sub-flow on its own, from its Input, on `email` and
+     * the slots it is given — as a test, as any run not started by a poll is.
+     * Returns the id the run will have.
+     */
+    enqueueSubflow(flowId: string, email: EmailEnvelope, inputs: Record<string, unknown>): string {
+        const flow = getFlow(flowId);
+        if (!flow) throw new Error(`No flow ${flowId}`);
+        const input = findInput(flow);
+        if (!input) throw new Error(`“${flow.name}” has no Input, so it is no sub-flow to run on its own.`);
+        const runId = randomUUID();
+        this.queue.push({runId, flow, startNodeId: input.id, email, trigger: 'manual', inputs});
+        this.pump();
+        return runId;
+    }
+
+    /**
      * Queue a run that continues an earlier one from its pass `seq`: the passes
      * before it are carried over with the slots they filled, and that pass's node,
      * and the flow from it on, run again as the flow now is. A new run, like a test
@@ -371,9 +390,20 @@ export class Watcher {
         const flow = getFlow(run.flowId);
         if (!flow) throw new Error(`“${run.flowName}”, the flow it ran in, has been deleted.`);
         const rewound = rewind(run, seq);
-        const node = flow.nodes.find((n) => n.id === rewound.nodeId);
+        const node = flow.nodes.find((n) => n.id === rewound.topNodeId);
         if (!node) {
-            throw new Error(`${rewound.nodeName}, the node pass ${seq} ran, is no longer in “${flow.name}”.`);
+            const what = rewound.inside ? 'the Sub-flow node it ran inside' : `${rewound.nodeName}, the node pass ${seq} ran`;
+            throw new Error(`${what} is no longer in “${flow.name}”.`);
+        }
+        // Into a sub-flow: each one on the way still has the node the run goes in or picks up at.
+        let caller: FlowNode = node;
+        for (let resume = rewound.inside; resume; resume = resume.inside) {
+            const subId = caller.config.kind === 'subflow' ? caller.config.flow : '';
+            const sub = subId ? getFlow(subId) : null;
+            if (!sub) throw new Error(`${caller.name} no longer runs the sub-flow pass ${seq} ran in.`);
+            const next = sub.nodes.find((n) => n.id === resume?.nodeId);
+            if (!next) throw new Error(`The node pass ${seq} ran, or a Sub-flow node on the way to it, is no longer in “${sub.name}”.`);
+            caller = next;
         }
         const unfilled = requires(node).filter((name) => name !== EMAIL_SLOT.name && !(name in rewound.data));
         if (unfilled.length > 0) {
@@ -615,6 +645,7 @@ export class Watcher {
                 trigger: item.trigger,
                 monitor,
                 continuing: item.continuing,
+                inputs: item.inputs,
                 signal: controller.signal,
                 onUpdate: (update) => this.onRun(update),
             });

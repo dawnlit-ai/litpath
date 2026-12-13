@@ -122,7 +122,9 @@ export interface SubflowRan {
 }
 
 /** The pass a run is in the middle of: the node it is at, and what it has done there so far. */
-export type PassUnderWay = Pick<Pass, 'seq' | 'nodeId' | 'nodeKind' | 'nodeName' | 'startedAt' | 'events' | 'subflow'> & {
+export type PassUnderWay =
+    Pick<Pass, 'seq' | 'nodeId' | 'nodeKind' | 'nodeName' | 'startedAt' | 'events' | 'subflow'>
+    & {
     live?: LiveText;
     /** A Sub-flow node's: the sub-flow's passes so far. */
     children?: Pass[];
@@ -189,6 +191,10 @@ export interface MonitorFinding {
     nodeId: string | null;
     /** That node's name when the review was written, so the finding still reads once the node is renamed or gone. */
     nodeName?: string;
+    /** The sub-flow that node is in, by id, when it is not the run's own flow's. */
+    flowId?: string;
+    /** That sub-flow's name when the review was written. */
+    flowName?: string;
     severity: MonitorSeverity;
     /** What happened in this run that shows it, citing the pass by number. */
     observed: string;
@@ -307,9 +313,17 @@ export interface RunSummary {
     monitor?: MonitorSummary;
     /** The run this one continues, and the node it picked up at. */
     continuedFrom?: ContinuedFrom;
+    /** The sub-flows it ran, by id, at any depth. Absent when it ran none. */
+    subflows?: string[];
+}
+
+/** The sub-flows a run went through, by id, each once, in the order it first came to them. */
+export function subflowsRun(run: Pick<Run, 'passes'>): string[] {
+    return [...new Set(everyPass(run.passes).flatMap((pass) => (pass.subflow ? [pass.subflow.flowId] : [])))];
 }
 
 export function toSummary(run: Run): RunSummary {
+    const subflows = subflowsRun(run);
     return {
         id: run.id,
         flowId: run.flowId,
@@ -325,5 +339,6 @@ export function toSummary(run: Run): RunSummary {
         at: run.current?.nodeName,
         monitor: run.monitor && monitorSummary(run.monitor),
         continuedFrom: run.continuedFrom,
+        ...(subflows.length > 0 ? {subflows} : {}),
     };
 }

@@ -343,6 +343,8 @@ interface Props {
     flowNames: ReadonlyMap<string, string>;
     /** The nodes the selected run visited, when it has ended and so can be continued from one of them. */
     continuable: ReadonlySet<string> | null;
+    /** Drawn over the top of the canvas: on a sub-flow's, which run its lit-up path is. */
+    overlay?: ReactNode;
 
     onChange(flow: Flow): void;
 
@@ -359,9 +361,6 @@ interface Props {
 
     /** A Sub-flow node was asked to open the sub-flow it runs. */
     onOpenSubflow(nodeId: string): void;
-
-    /** Drawn over the top of the canvas: on a sub-flow's, which run its lit-up path is. */
-    overlay?: ReactNode;
 }
 
 /** What the node palette puts on a drag: the kind of node to place. */

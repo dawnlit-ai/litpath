@@ -369,6 +369,11 @@ export interface Api {
          * starts at the named trigger, since a flow may hold more than one.
          */
         testRun(flowId: string, nodeId: string, email: EmailEnvelope): Promise<string>;
+        /**
+         * Run a sub-flow on its own, from its Input, on the email of the run
+         * `fromRunId` — found again in Outlook — and the slots it is given.
+         */
+        testSubflow(flowId: string, fromRunId: string, inputs: Record<string, unknown>): Promise<string>;
         cancel(runId: string): Promise<void>;
     };
     /**
@@ -533,6 +538,7 @@ export const IPC = {
     engineStop: 'engine:stop',
     engineStatus: 'engine:status',
     engineTestRun: 'engine:testRun',
+    engineTestSubflow: 'engine:testSubflow',
     engineCancel: 'engine:cancel',
 
     windowMinimize: 'window:minimize',

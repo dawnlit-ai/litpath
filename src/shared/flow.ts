@@ -548,7 +548,11 @@ export function outputPorts(node: FlowNode): Port[] {
         case 'subflow':
             return [
                 ...node.config.outcomes.map(
-                    (o): Port => ({id: returnPort(o.id), label: o.label || o.id, tone: o.missing ? 'fallback' : 'match'}),
+                    (o): Port => ({
+                        id: returnPort(o.id),
+                        label: o.label || o.id,
+                        tone: o.missing ? 'fallback' : 'match'
+                    }),
                 ),
                 {id: 'error', label: 'Error', tone: 'error'},
             ];
@@ -709,7 +713,10 @@ function editNodeSchema(node: FlowNode, edit: (schema: JsonSchema) => JsonSchema
                     outcomes: config.outcomes.map((outcome) => ({
                         ...outcome,
                         slots: outcome.slots.map((slot) =>
-                            slot.type.kind === 'json' ? {...slot, type: {kind: 'json', schema: edit(slot.type.schema)}} : slot,
+                            slot.type.kind === 'json' ? {
+                                ...slot,
+                                type: {kind: 'json', schema: edit(slot.type.schema)}
+                            } : slot,
                         ),
                     })),
                 },
@@ -2472,7 +2479,10 @@ function parseConfig(kind: NodeKind, raw: unknown): NodeConfig {
                                     const name = str(slot.name, '');
                                     const type = isObject(slot.type) ? slot.type : {};
                                     if (!SLOT_NAME.test(name)) return [];
-                                    return [{name, type: {kind: 'json', schema: isObject(type.schema) ? type.schema : {}}}];
+                                    return [{
+                                        name,
+                                        type: {kind: 'json', schema: isObject(type.schema) ? type.schema : {}}
+                                    }];
                                 }),
                                 ...(o.missing === true ? {missing: true as const} : {}),
                             },

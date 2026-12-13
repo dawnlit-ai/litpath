@@ -10,6 +10,8 @@ import {
     type Pass,
     type Run,
     type RunMonitor,
+    subflowCalls,
+    subflowsRun,
     type TraceEvent,
     truncate,
 } from '@shared/trace';
@@ -66,7 +68,9 @@ const INSTRUCTIONS = [
     'picks a branch by matching category descriptions written in prose; a Switch picks',
     'one by rules on data earlier nodes filled; an Extractor fills a slot to a schema;',
     'a Processor runs a model with skills and tools on the email; Create email, Send',
-    'and Move email act on the mailbox with no model; a Terminal ends the path.',
+    'and Move email act on the mailbox with no model; a Terminal ends the path. A',
+    'Sub-flow node runs another flow, a sub-flow, as part of the run: its passes follow',
+    'the Sub-flow node\'s, and the sub-flow itself is shown after the flow.',
     '',
     'You were brought in when this email triggered the flow, and the run has now',
     'ended. Read how it went, and say what in the flow — or in the skills, schemas and',
@@ -89,7 +93,8 @@ const INSTRUCTIONS = [
     '- Make each suggestion a concrete edit: the node or skill, the field, and the new',
     '  wording or setting — not "improve the prompt".',
     '- Name the node a finding is about by its id from the flow; "" when it is about',
-    '  the flow as a whole.',
+    '  the flow as a whole. For a node in a sub-flow, give its id from that sub-flow and',
+    '  the sub-flow\'s flowId; flowId is "" for the flow itself.',
     '- One run is one example. Do not redesign the flow around it, and say so where a',
     '  change is only worth making if more emails look like this one.',
     '- A run that went as it should needs no findings: say so, with the verdict',
@@ -115,6 +120,11 @@ const REVIEW_SCHEMA: Record<string, unknown> = {
                         type: 'string',
                         description: 'The id of the node it is about, from the flow; "" for the flow as a whole.',
                     },
+                    flowId: {
+                        type: 'string',
+                        description:
+                            'The flowId of the sub-flow the node is in, as the sub-flows below give it; "" for a node of the flow itself, or a finding about the flow as a whole.',
+                    },
                     severity: {
                         type: 'string',
                         enum: MONITOR_SEVERITIES,
@@ -130,7 +140,7 @@ const REVIEW_SCHEMA: Record<string, unknown> = {
                         description: 'The change to make: where, which field, and the new wording or setting. Empty for a note.',
                     },
                 },
-                required: ['nodeId', 'severity', 'observed', 'suggestion'],
+                required: ['nodeId', 'flowId', 'severity', 'observed', 'suggestion'],
                 additionalProperties: false,
             },
         },
@@ -230,6 +240,24 @@ function passLines(pass: Pass, flow: Flow, within?: string): string[] {
     ];
 }
 
+/** The sub-flows a run went through, as they are saved now; one since deleted is left out. */
+function runSubflows(run: Run): Flow[] {
+    return subflowsRun(run).flatMap((id) => getFlow(id) ?? []);
+}
+
+/** Each sub-flow the run went through, and what the nodes it visited there draw on, for the review. */
+function subflowSections(run: Run): string[] {
+    return runSubflows(run).flatMap((sub) => {
+        const ids = new Set(subflowCalls(run, sub.id).flatMap(({pass}) => (pass.children ?? []).map((p) => p.nodeId)));
+        return [
+            '',
+            `--- Sub-flow "${sub.name}" (flowId ${sub.id}), as it is saved now ---`,
+            JSON.stringify(flowForReview(sub), null, 2),
+            ...references(sub.nodes.filter((n) => ids.has(n.id))),
+        ];
+    });
+}
+
 /** A Sub-flow node's pass's sub-flow passes, read against the sub-flow as it is saved now. */
 function subflowLines(pass: Pass): string[] {
     if (!pass.subflow || !pass.children || pass.children.length === 0) return [];
@@ -237,7 +265,7 @@ function subflowLines(pass: Pass): string[] {
     const sub = getFlow(flowId) ?? {id: flowId, name: flowName, nodes: [], edges: [], updatedAt: ''};
     return [
         '',
-        `Pass ${pass.seq} ran the sub-flow "${flowName}" (flow id ${flowId}), whose passes follow. Its nodes are that flow's, not this one's: a finding about one belongs to the flow as a whole, naming the sub-flow and the node.`,
+        `Pass ${pass.seq} ran the sub-flow "${flowName}" (flowId ${flowId}), whose passes follow. Its nodes are that sub-flow's, not this flow's: a finding about one gives its id and this flowId.`,
         ...pass.children.flatMap((child) => passLines(child, sub, flowName)),
     ];
 }
@@ -256,6 +284,7 @@ export function reviewPrompt(run: Run, flow: Flow): string {
         '--- Flow, as this run read it ---',
         JSON.stringify(flowForReview(flow), null, 2),
         ...references(visited(run, flow)),
+        ...subflowSections(run),
         '',
         '--- Email ---',
         ...emailHeader(email, email.ref.account),
@@ -282,17 +311,27 @@ export function reviewPrompt(run: Run, flow: Flow): string {
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-/** The review as the model gave it, held to its shape: a node id the flow does not have is about the flow as a whole. */
-export function readReview(value: unknown, flow: Flow): Pick<RunMonitor, 'verdict' | 'summary' | 'findings'> {
+/**
+ * The review as the model gave it, held to its shape: a node id the flow does not
+ * have is about the flow as a whole. `subflows` are the ones the run went through,
+ * whose nodes a finding names with the sub-flow's id.
+ */
+export function readReview(
+    value: unknown,
+    flow: Flow,
+    subflows: readonly Flow[] = [],
+): Pick<RunMonitor, 'verdict' | 'summary' | 'findings'> {
     const answer = isObject(value) ? value : {};
     const findings = (Array.isArray(answer.findings) ? answer.findings : [])
         .filter(isObject)
         .map((f): MonitorFinding => {
-            const node = flow.nodes.find((n) => n.id === text(f.nodeId));
+            const sub = subflows.find((s) => s.id === text(f.flowId) && s.id !== flow.id);
+            const node = (sub ?? flow).nodes.find((n) => n.id === text(f.nodeId));
             const severity = MONITOR_SEVERITIES.find((s) => s === f.severity) ?? 'suggestion';
             return {
                 nodeId: node?.id ?? null,
                 ...(node ? {nodeName: node.name} : {}),
+                ...(node && sub ? {flowId: sub.id, flowName: sub.name} : {}),
                 severity,
                 observed: text(f.observed),
                 suggestion: text(f.suggestion),
@@ -404,7 +443,7 @@ export async function reviewRun({run, flow, skip, signal, onUpdate}: ReviewReque
             log.warn('monitor', `Could not review ${subject}: ${error}`, {runId});
             return;
         }
-        const review = readReview(result.structured, flow);
+        const review = readReview(result.structured, flow, runSubflows(run));
         end({state: 'done', ...review});
         recordReview({
             runId,

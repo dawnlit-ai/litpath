@@ -4,9 +4,9 @@ import {
     callersOf,
     findInput,
     findTriggers,
+    type Flow,
     inputSlots,
     isSubflow,
-    type Flow,
     type JsonSchema,
     nodeSchema,
     schemaHolders,
@@ -58,7 +58,7 @@ type Sort = 'recent' | 'name';
 type Tab = 'flows' | 'skills' | 'schemas' | 'mcp' | 'readme';
 
 type Dialog =
-    /** A new flow, or a new sub-flow, which starts with an Input wired to a Return. */
+/** A new flow, or a new sub-flow, which starts with an Input wired to a Return. */
     | { kind: 'new'; subflow?: boolean }
     | { kind: 'new-workspace' }
     /** A flow chosen while a canvas is up on another: which window it lands on. */
@@ -1309,46 +1309,47 @@ export function Welcome(): JSX.Element {
                                 {entries !== null && !noFlows && shown.length === 0 && unmatched}
                                 {shown.map((entry) => (
                                     <Fragment key={entry.flow.id}>
-                                    {entry.flow.id === firstSubflow && (
-                                        <div className="list-group-head"
-                                             title="Flows that start at an Input, run by other flows through a Sub-flow node">
-                                            Sub-flows
-                                        </div>
-                                    )}
-                                    <ListRow
-                                        list={flows}
-                                        item={entry}
-                                        onOpen={() => void open(entry.flow)}
-                                        onMenu={(e) => menuAt(e, entry.flow.name, flowActions(entry))}
-                                    >
-                                        <div className="grow">
-                                            <div className="title">
-                                                {entry.flow.name}
-                                                {isSubflow(entry.flow) ? (
-                                                    <span className="badge"
-                                                          title="It starts at an Input: other flows run it through a Sub-flow node, and it is never watched itself">
+                                        {entry.flow.id === firstSubflow && (
+                                            <div className="list-group-head"
+                                                 title="Flows that start at an Input, run by other flows through a Sub-flow node">
+                                                Sub-flows
+                                            </div>
+                                        )}
+                                        <ListRow
+                                            list={flows}
+                                            item={entry}
+                                            onOpen={() => void open(entry.flow)}
+                                            onMenu={(e) => menuAt(e, entry.flow.name, flowActions(entry))}
+                                        >
+                                            <div className="grow">
+                                                <div className="title">
+                                                    {entry.flow.name}
+                                                    {isSubflow(entry.flow) ? (
+                                                        <span className="badge"
+                                                              title="It starts at an Input: other flows run it through a Sub-flow node, and it is never watched itself">
                                                         sub-flow
                                                     </span>
-                                                ) : watched.has(entry.flow.id) ? (
-                                                    <span className="badge ok"
-                                                          title="A trigger in this flow is being polled">
+                                                    ) : watched.has(entry.flow.id) ? (
+                                                        <span className="badge ok"
+                                                              title="A trigger in this flow is being polled">
                                                         <span className="dot live"/> watching
                                                     </span>
-                                                ) : (
-                                                    <span className="badge" title={notWatchedWhy(entry.flow, status)}>
+                                                    ) : (
+                                                        <span className="badge"
+                                                              title={notWatchedWhy(entry.flow, status)}>
                                                         <span className="dot"/> not watching
                                                     </span>
-                                                )}
+                                                    )}
+                                                </div>
+                                                <div className="meta">
+                                                    {shape(entry.flow)} ·{' '}
+                                                    {[subflowMeta(entry.flow, allFlows), `edited ${ago(entry.flow.updatedAt)}`]
+                                                        .filter(Boolean)
+                                                        .join(' · ')}
+                                                </div>
                                             </div>
-                                            <div className="meta">
-                                                {shape(entry.flow)} ·{' '}
-                                                {[subflowMeta(entry.flow, allFlows), `edited ${ago(entry.flow.updatedAt)}`]
-                                                    .filter(Boolean)
-                                                    .join(' · ')}
-                                            </div>
-                                        </div>
-                                        <Where path={entry.file}/>
-                                    </ListRow>
+                                            <Where path={entry.file}/>
+                                        </ListRow>
                                     </Fragment>
                                 ))}
                             </PickList>

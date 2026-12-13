@@ -4,14 +4,14 @@ import {
     callersOf,
     checkSlots,
     findTriggers,
-    isSubflow,
-    syncCalls,
     type Flow,
     type FlowNode,
+    isSubflow,
     NODE_KIND_META,
     NODE_KINDS,
     type Schemas,
     schemaUsers,
+    syncCalls,
     triggerConfig,
 } from '@shared/flow';
 import type { RunFocus, SchemaSummary } from '@shared/ipc';
@@ -28,6 +28,7 @@ import { RenameFlowDialog } from './components/RenameFlowDialog';
 import { RunsPanel } from './components/RunsPanel';
 import { SettingsButton } from './components/SettingsButton';
 import type { Library } from './components/SkillLibrary';
+import { SubflowTestDialog } from './components/SubflowTestDialog';
 import { TestRunDialog } from './components/TestRunDialog';
 import { ThemeButton } from './components/ThemeButton';
 import { WindowControls } from './components/WindowControls';
@@ -75,6 +76,8 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
     const [selectedRun, setSelectedRun] = useState<Run | null>(null);
     const [status, setStatus] = useState<EngineStatus | null>(null);
     const [testing, setTesting] = useState(false);
+    /** The dialog that runs a sub-flow on its own, open on a run and pass through it if it was asked from one. */
+    const [subflowTest, setSubflowTest] = useState<{ initial?: RunFocus } | null>(null);
     /** Open while the flow is being renamed. */
     const [renaming, setRenaming] = useState(false);
     /** The question ConfirmDialog is showing, if any, and who awaits the answer. */
@@ -376,6 +379,12 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
 
     const highlight: CanvasHighlight | null = useMemo(() => {
         if (!selectedRun || !flow) return null;
+        /** The monitor's findings about nodes of `flowId`, or of the run's own flow when it is undefined. */
+        const findingsIn = (flowId: string | undefined) =>
+            Map.groupBy(
+                (selectedRun.monitor?.findings ?? []).filter((f) => f.nodeId !== null && f.flowId === flowId),
+                (f) => f.nodeId as string,
+            );
         if (selectedRun.flowId !== flow.id) {
             if (!shownCall) return null;
             const {pass} = shownCall;
@@ -383,16 +392,14 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
                 passes: new Map((pass.children ?? []).map((p) => [p.nodeId, p])),
                 takenEdges: new Set(pass.edgePath ?? []),
                 current: 'status' in pass ? undefined : pass.current,
+                findings: findingsIn(flow.id),
             };
         }
         return {
             passes: new Map(selectedRun.passes.map((p) => [p.nodeId, p])),
             takenEdges: new Set(selectedRun.edgePath),
             current: selectedRun.current,
-            findings: Map.groupBy(
-                (selectedRun.monitor?.findings ?? []).filter((f) => f.nodeId !== null),
-                (f) => f.nodeId as string,
-            ),
+            findings: findingsIn(undefined),
         };
     }, [selectedRun, flow, shownCall]);
 
@@ -412,10 +419,13 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
      * visit, the one its card shows; the runs panel offers every pass.
      */
     const continuable: ReadonlyMap<string, number> | null = useMemo(() => {
-        // Only on the run's own flow: a sub-flow's passes are continued from at its Sub-flow node.
-        if (!highlight || !selectedRun || selectedRun.status === 'running' || selectedRun.flowId !== flow?.id) return null;
+        if (!highlight || !selectedRun || selectedRun.status === 'running') return null;
+        // On a sub-flow's canvas, the passes of the one pass through it shown.
+        if (selectedRun.flowId !== flow?.id) {
+            return shownCall ? new Map((shownCall.pass.children ?? []).map((p) => [p.nodeId, p.seq])) : null;
+        }
         return new Map(selectedRun.passes.map((p) => [p.nodeId, p.seq]));
-    }, [highlight, selectedRun, flow]);
+    }, [highlight, selectedRun, flow, shownCall]);
     const continuableNodes = useMemo(() => continuable && new Set(continuable.keys()), [continuable]);
 
     // ── Actions ────────────────────────────────────────────────────────────
@@ -546,6 +556,18 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
         void window.api.engine.testRun(flow.id, nodeId, email).catch((e: Error) => setError(e.message));
     };
 
+    /**
+     * This sub-flow on its own, from its Input, on the email of the run
+     * `fromRunId` and the inputs given. Queued edits go out first, as for a test run.
+     */
+    const runSubflow = (fromRunId: string, inputs: Record<string, unknown>): void => {
+        if (!flow) return;
+        flushSave();
+        setSelectedRun(null);
+        showDock('runs');
+        void window.api.engine.testSubflow(flow.id, fromRunId, inputs).catch((e: Error) => setError(e.message));
+    };
+
     /** A run's email through its flow again, from its trigger. Queued edits go out first, as for a test run. */
     const rerun = (runId: string): void => {
         flushSave();
@@ -616,6 +638,13 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
                 )}
                 <button
                     className="compact"
+                    title="Run only this sub-flow, on this run's email, given what it was given here"
+                    onClick={() => setSubflowTest({initial: {runId: run.id, seq: shownCall.pass.seq}})}
+                >
+                    Run on its own…
+                </button>
+                <button
+                    className="compact"
                     title={`Open “${run.flowName}”, where this run started, showing it`}
                     onClick={() => void window.api.window.openFlow(run.flowId, 'new', {runId: run.id})}
                 >
@@ -657,7 +686,16 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
                     {flow.name}
                 </button>
 
-                <button onClick={() => setTesting(true)}>Test run…</button>
+                {isSubflow(flow) ? (
+                    <button
+                        title="Run only this sub-flow, on the email and inputs of an earlier run that went through it"
+                        onClick={() => setSubflowTest({})}
+                    >
+                        Test run…
+                    </button>
+                ) : (
+                    <button onClick={() => setTesting(true)}>Test run…</button>
+                )}
                 <ThemeButton/>
 
                 <span className="spacer"/>
@@ -832,6 +870,19 @@ export function App({initialFlowId, initialFocus}: Props): JSX.Element {
 
             {question && (
                 <ConfirmDialog {...question} onCancel={() => answer(false)} onConfirm={() => answer(true)}/>
+            )}
+
+            {subflowTest && (
+                <SubflowTestDialog
+                    flow={flow}
+                    runs={runs}
+                    initial={subflowTest.initial}
+                    onClose={() => setSubflowTest(null)}
+                    onRun={(fromRunId, inputs) => {
+                        setSubflowTest(null);
+                        runSubflow(fromRunId, inputs);
+                    }}
+                />
             )}
 
             {testing && (

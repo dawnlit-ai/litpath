@@ -124,6 +124,7 @@ function MonitorCard({run, underReview, onStop}: {
                         <div className="finding-head">
                             <span className={`badge ${SEVERITY_BADGE[finding.severity]}`}>{finding.severity}</span>
                             <span className="name">{finding.nodeName ?? 'The flow as a whole'}</span>
+                            {finding.flowName && <span className="hint">in {finding.flowName}</span>}
                         </div>
                         {finding.observed && <div className="finding-saw">{finding.observed}</div>}
                         {finding.suggestion && (
@@ -196,15 +197,17 @@ function LiveRow({live}: { live: LiveText }): JSX.Element {
 /**
  * One node's pass, finished or under way. The one under way starts open, and
  * keeps its card when it finishes, so what was being watched stays in view.
- * `onMenu`, when given, is what right-clicking it offers.
+ * What right-clicking it offers is `menuFor` it, if anything.
  */
-function PassCard({pass, onMenu, onOpenSubflow}: {
+function PassCard({pass, menuFor, onOpenSubflow}: {
     pass: Pass | PassUnderWay;
-    onMenu?: (x: number, y: number) => void;
+    /** What right-clicking a pass offers, this one's and its sub-flow's alike; undefined for none. */
+    menuFor(pass: Pass | PassUnderWay): ((x: number, y: number) => void) | undefined;
     /** Opens the sub-flow a Sub-flow node's pass ran, on this run's pass through it. */
     onOpenSubflow(flowId: string, seq: number): void;
 }): JSX.Element {
     const done = 'status' in pass;
+    const onMenu = menuFor(pass);
     const live = done ? undefined : pass.live;
     const carried = done && pass.carried === true;
     const [open, setOpen] = useState(!done);
@@ -269,9 +272,8 @@ function PassCard({pass, onMenu, onOpenSubflow}: {
                             In {pass.subflow.flowName} ↗
                         </button>
                     )}
-                    {/* A sub-flow's passes are not continued from on their own: the run picks up at the Sub-flow node. */}
                     {inner.map((child) => (
-                        <PassCard key={child.seq} pass={child} onOpenSubflow={onOpenSubflow}/>
+                        <PassCard key={child.seq} pass={child} menuFor={menuFor} onOpenSubflow={onOpenSubflow}/>
                     ))}
                 </div>
             )}
@@ -480,10 +482,11 @@ export function RunsPanel({
                                 key={pass.seq}
                                 pass={pass}
                                 onOpenSubflow={(flowId, seq) => onOpenSubflow(flowId, selected.id, seq)}
-                                onMenu={
-                                    selected.status === 'running' || !('status' in pass)
+                                // A pass inside a sub-flow is continued from too: the run goes back into it there.
+                                menuFor={(at) =>
+                                    selected.status === 'running' || !('status' in at)
                                         ? undefined
-                                        : (x, y) => setPassMenu({runId: selected.id, pass, x, y})
+                                        : (x, y) => setPassMenu({runId: selected.id, pass: at, x, y})
                                 }
                             />
                         ))}

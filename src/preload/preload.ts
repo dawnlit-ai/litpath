@@ -118,6 +118,7 @@ const api: Api = {
         stop: (flowId) => call(IPC.engineStop, flowId),
         status: () => call(IPC.engineStatus),
         testRun: (flowId, nodeId, email) => call(IPC.engineTestRun, flowId, nodeId, email),
+        testSubflow: (flowId, fromRunId, inputs) => call(IPC.engineTestSubflow, flowId, fromRunId, inputs),
         cancel: (runId) => call(IPC.engineCancel, runId),
     },
     window: {

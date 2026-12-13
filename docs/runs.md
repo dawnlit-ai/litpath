@@ -28,7 +28,8 @@ Putting an email through again from the trigger runs every step again: each mode
 acts on the mailbox acts again. When one node went wrong late in a run, fix it and **continue** the run from that node
 instead. Right-click its pass in the run's path and choose **Continue the run from here**, or, with the run selected,
 right-click the node on the canvas. A node the run visited more than once offers its last visit there; the path offers
-every pass.
+every pass. A pass inside a [sub-flow](flows.md#sub-flows) is continued from the same way: the new run goes back into
+the sub-flow there.
 
 The run is wound back to just before that pass, and a new run picks up from it:
 

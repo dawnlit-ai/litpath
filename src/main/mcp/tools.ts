@@ -6,10 +6,10 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
     checkSlots,
-    syncCalls,
     connectNodes,
     type Flow,
     type FlowNode,
+    isSubflow,
     makeNode,
     mintNodeId,
     NODE_KINDS,
@@ -20,11 +20,12 @@ import {
     refName,
     schemaUsers,
     SLOT_NAME,
+    syncCalls,
     triggerConfig,
 } from '@shared/flow';
 import { LOG_LEVELS, LOG_SOURCES } from '@shared/log';
 import type { WorkspaceChange } from '@shared/ipc';
-import { type EmailEnvelope, type Pass, type Run, toSummary, truncate } from '@shared/trace';
+import { type EmailEnvelope, type Pass, type Run, subflowCalls, toSummary, truncate } from '@shared/trace';
 import { isObject } from '@shared/util';
 import type { QueuedRun, Watcher } from '../engine/watcher';
 import { logEntries, logEntriesOn } from '../log';
@@ -250,6 +251,9 @@ rather than from the trigger: the run is wound back to just before that node's
 pass, the passes before it are carried over with the slots they filled, and the
 node and everything after it run as the flow now is. Nothing before it runs
 again — no model is asked twice, and no earlier step acts on the mailbox again.
+
+A sub-flow is tested in the flows that run it, or on its own with run_subflow,
+on the email and inputs of a run that went through it.
 
 A trace explains a run. When an email never became one — or a run never started —
 get_console is where the app said why: polls, Outlook failures, mail marked seen.
@@ -1010,11 +1014,51 @@ export function registerAgentTools(server: McpServer, host: AgentHost): void {
     );
 
     server.registerTool(
+        'run_subflow',
+        {
+            title: 'Run a sub-flow on its own',
+            description:
+                'Run a sub-flow alone, from its Input, on the email of an earlier run that went through it, found again in Outlook. It is given what that run gave it, unless `inputs` says otherwise. A test run: it costs money and acts on the real mailbox as test_run does, and a send never sends. Its drafts count against the sub-flow, not the flow that ran it, so it may draft a reply that flow already drafted. It ends at a Return, with the disposition "returned <Return>". Returns the run id; get_run has the trace.',
+            inputSchema: {
+                flowId: flowIdArg,
+                fromRunId: z.string().describe('A finished run that went through the sub-flow, or ran it on its own, from list_runs.'),
+                inputs: z
+                    .record(z.string(), z.unknown())
+                    .optional()
+                    .describe('What its Input is given, by input name. Omitted, what the run gave it the last time it went through.'),
+            },
+        },
+        async ({flowId, fromRunId, inputs}) => {
+            const flow = requireFlow(flowId);
+            if (!isSubflow(flow)) throw new Error(`"${flow.name}" has no Input, so it is no sub-flow; test_run runs it.`);
+            const from = traceStore.getRun(fromRunId);
+            if (!from) throw new Error(`There is no run "${fromRunId}". list_runs gives the ids.`);
+            const passes =
+                from.flowId === flow.id ? from.passes : subflowCalls(from, flow.id).at(-1)?.pass.children;
+            if (!passes) throw new Error(`Run ${fromRunId} never went through "${flow.name}".`);
+            const given = inputs ?? (passes[0]?.nodeKind === 'subflow.input' ? passes[0].provided : undefined);
+            if (!given) {
+                throw new Error(
+                    `Run ${fromRunId} is from before LitPath recorded what a sub-flow is given: say what it takes in \`inputs\`.`,
+                );
+            }
+            const email = await outlook.refind(from.email);
+            const runId = host.watcher().enqueueSubflow(flow.id, email, given);
+            return json({
+                runId,
+                email: describeEmail(email),
+                inputs: Object.keys(given),
+                note: 'Queued. Poll get_run: it says "queued" and why until the run starts, then has the trace.',
+            });
+        },
+    );
+
+    server.registerTool(
         'continue_run',
         {
             title: 'Continue a run from one of its nodes',
             description:
-                'Wind a finished run back to just before one of its passes, and run the flow on from that pass’s node as a new run. The passes before it are carried over as they ran, with the slots they filled, and the files the run saved come along; that node and everything after it run as the flow now is, so a node fixed since runs fixed. Nothing before it runs again. Name the pass by `seq` (get_run numbers them), or by `nodeId` when the run visited that node once. Like test_run it costs money and acts on the real mailbox from that node on, and a send never sends. The earlier run is left as it was. Returns the new run’s id; get_run has the trace, with the carried passes marked `carried`.',
+                'Wind a finished run back to just before one of its passes, and run the flow on from that pass’s node as a new run. The passes before it are carried over as they ran, with the slots they filled, and the files the run saved come along; that node and everything after it run as the flow now is, so a node fixed since runs fixed. Nothing before it runs again. Name the pass by `seq` (get_run numbers them), or by `nodeId` when the run visited that node once. A pass inside a sub-flow is named by `seq`: the run goes back into the sub-flow there, with its passes and slots before it, and on from its Return in the flow that ran it. Like test_run it costs money and acts on the real mailbox from that node on, and a send never sends. The earlier run is left as it was. Returns the new run’s id; get_run has the trace, with the carried passes marked `carried`.',
             inputSchema: {
                 runId: z.string().describe('A finished run, from list_runs.'),
                 seq: z.number().int().min(1).optional().describe('The pass to continue from: it runs again, and so does all that follows.'),

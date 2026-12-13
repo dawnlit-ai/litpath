@@ -4,6 +4,7 @@ import {
     type Flow,
     type FlowNode,
     inputSlots,
+    isSubflow,
     outputPorts,
     requires,
     returnPort,
@@ -20,7 +21,7 @@ import {
 } from '@shared/trace';
 import { errorMessage } from '@shared/util';
 import { executeNode, type NodeOutcome } from './nodes';
-import { carryOver, type Rewound } from './rewind';
+import { carryOver, lastCarried, type Resume, type Rewound } from './rewind';
 import { runScratchDir } from '../paths';
 import { workspaceSchemas } from '../store/schemaStore';
 import { getFlow } from '../store/flowStore';
@@ -61,6 +62,8 @@ interface Frame {
     /** The Sub-flow nodes it is inside, as `<id>/` each, which tell its nodes apart in the app's records. */
     keyPrefix: string;
     depth: number;
+    /** A continued run's way back into the sub-flow its start, a Sub-flow node, ran: where in it the run picks up. */
+    resume?: Resume;
 
     /** Shows the pass under way in this flow, or that none is. */
     setCurrent(pass: PassUnderWay | undefined): void;
@@ -103,6 +106,11 @@ export interface RunRequest {
      * at that pass's node rather than at `startNodeId`.
      */
     continuing?: Rewound;
+    /**
+     * A sub-flow run on its own, from its Input at `startNodeId`: what it is
+     * given, as a Sub-flow node would give it.
+     */
+    inputs?: Record<string, unknown>;
     signal: AbortSignal;
 
     /** Called at the start and end of every pass, and a few times a second while a node works, so the UI can follow live. */
@@ -112,7 +120,7 @@ export interface RunRequest {
 export async function executeRun(request: RunRequest): Promise<Run> {
     const {runId, flow, startNodeId, email, trigger, signal, continuing} = request;
     const scratchDir = runScratchDir(runId);
-    let carried: Pick<Rewound, 'passes' | 'data'> = {passes: [], data: {}};
+    let carried: Pick<Rewound, 'passes' | 'data' | 'inside'> = {passes: [], data: {...(request.inputs ?? {})}};
     let carryFailed: string | undefined;
     if (continuing) {
         try {
@@ -173,7 +181,7 @@ export async function executeRun(request: RunRequest): Promise<Run> {
     };
 
     if (carryFailed) return finish('failed', carryFailed);
-    const start = flow.nodes.find((n) => n.id === (continuing?.nodeId ?? startNodeId));
+    const start = flow.nodes.find((n) => n.id === (continuing?.topNodeId ?? startNodeId));
     if (!start) {
         return finish(
             'failed',
@@ -191,7 +199,7 @@ export async function executeRun(request: RunRequest): Promise<Run> {
     const called = calledFlows(flow);
     // A continued run numbers its own passes on from those it carries, as the run
     // it continues did: its sub-flows' passes included, which share the numbering.
-    let seq = Math.max(0, ...everyPass(run.passes).map((pass) => pass.seq));
+    let seq = Math.max(0, ...everyPass(run.passes).map((pass) => pass.seq), lastCarried(carried.inside));
     /** The passes this run has made itself, at every depth, against MAX_PASSES. */
     let walked = 0;
 
@@ -199,6 +207,8 @@ export async function executeRun(request: RunRequest): Promise<Run> {
     const walk = async (frame: Frame): Promise<WalkEnd> => {
         const {data} = frame;
         let current: FlowNode | undefined = frame.start;
+        /** A continued run's way back into a sub-flow, which only its first node, a Sub-flow node, takes. */
+        let entering = frame.resume;
 
         while (current) {
             if (signal.aborted) return {how: 'stopped', message: 'Cancelled.'};
@@ -209,10 +219,12 @@ export async function executeRun(request: RunRequest): Promise<Run> {
             const node: FlowNode = current;
             const events: TraceEvent[] = [];
             const startedAt = now();
+            const resume = node.config.kind === 'subflow' ? entering : undefined;
+            entering = undefined;
             walked += 1;
-            seq += 1;
-            // Its own, since the passes of a sub-flow it runs move `seq` on meanwhile.
-            const passSeq = seq;
+            // Its own, since the passes of a sub-flow it runs move `seq` on meanwhile. A
+            // Sub-flow node's pass gone back into keeps its number, under its carried passes.
+            const passSeq = resume ? resume.callSeq : ++seq;
 
             /** The half of a pass that is the same however the node ended. */
             const record = (outcome: Pick<Pass, 'status' | 'outPort' | 'summary' | 'error'>): Pass => ({
@@ -258,7 +270,7 @@ export async function executeRun(request: RunRequest): Promise<Run> {
             try {
                 let outcome: NodeOutcome;
                 if (node.config.kind === 'subflow') {
-                    const result = await runSubflow(frame, node, node.config, underWay);
+                    const result = await runSubflow(frame, node, node.config, underWay, resume);
                     ({outcome, ended, returnedBy} = result);
                 } else {
                     outcome = await executeNode({
@@ -291,6 +303,8 @@ export async function executeRun(request: RunRequest): Promise<Run> {
                     summary: outcome.summary,
                     error: outcome.error,
                 });
+                // What an Input was given, so the sub-flow can be run again on it, or picked up inside.
+                if (node.kind === 'subflow.input') outcome.provided = {...data};
                 if (underWay.subflow) pass.subflow = underWay.subflow;
                 if (underWay.children) pass.children = underWay.children;
                 if (underWay.edgePath) pass.edgePath = underWay.edgePath;
@@ -336,7 +350,10 @@ export async function executeRun(request: RunRequest): Promise<Run> {
             const edge = frame.flow.edges.find((e) => e.source === node.id && e.sourceHandle === pass.outPort);
             if (!edge) {
                 const label = ports.find((p) => p.id === pass.outPort)?.label ?? pass.outPort;
-                return {how: 'unconnected', message: `Path ends at ${node.name}: "${label}" is not connected to anything.`};
+                return {
+                    how: 'unconnected',
+                    message: `Path ends at ${node.name}: "${label}" is not connected to anything.`
+                };
             }
 
             frame.edges.push(edge.id);
@@ -351,12 +368,15 @@ export async function executeRun(request: RunRequest): Promise<Run> {
      * under the node's, and it reads only the email and the slots it is given.
      * Leaves by the port of the Return it comes to, or by Error when it gets
      * nowhere; a Terminal in it, or the run being stopped, ends the whole run.
+     * With `resume`, a continued run goes back into it where an earlier one was,
+     * with the passes and slots it had there.
      */
     const runSubflow = async (
         frame: Frame,
         node: FlowNode,
         config: SubflowConfig,
         underWay: PassUnderWay,
+        resume?: Resume,
     ): Promise<{ outcome: NodeOutcome; ended?: WalkEnd; returnedBy?: string }> => {
         const fail = (message: string): { outcome: NodeOutcome } => ({
             outcome: {outPort: 'error', summary: message, error: message},
@@ -372,28 +392,37 @@ export async function executeRun(request: RunRequest): Promise<Run> {
         if (frame.depth >= MAX_DEPTH) {
             return fail(`“${sub.name}” would be ${MAX_DEPTH + 1} sub-flows deep: these flows run each other in a loop.`);
         }
-        const given: Record<string, unknown> = {};
-        for (const slot of inputSlots(input.config)) {
-            const from = config.inputs.find((m) => m.name === slot.name)?.from;
-            if (!from || !(from in frame.data)) {
-                return fail(`${node.name} gives “${sub.name}” nothing for ${slot.name}.`);
+        let start: FlowNode = input;
+        // Gone back into: the slots it had, rather than what the node gives it now.
+        const given: Record<string, unknown> = resume ? {...resume.data} : {};
+        if (resume) {
+            const at = sub.nodes.find((n) => n.id === resume.nodeId);
+            if (!at) return fail(`The node of “${sub.name}” this run was to pick up at is no longer in it.`);
+            start = at;
+        } else {
+            for (const slot of inputSlots(input.config)) {
+                const from = config.inputs.find((m) => m.name === slot.name)?.from;
+                if (!from || !(from in frame.data)) {
+                    return fail(`${node.name} gives “${sub.name}” nothing for ${slot.name}.`);
+                }
+                given[slot.name] = frame.data[from];
             }
-            given[slot.name] = frame.data[from];
         }
 
-        const children: Pass[] = [];
-        const edges: string[] = [];
+        const children: Pass[] = resume ? [...resume.passes] : [];
+        const edges: string[] = resume ? [...resume.edgePath] : [];
         underWay.children = children;
         underWay.edgePath = edges;
         const end = await walk({
             flow: sub,
-            start: input,
+            start,
             data: given,
             passes: children,
             top: false,
             edges,
             keyPrefix: `${frame.keyPrefix}${node.id}/`,
             depth: frame.depth + 1,
+            resume: resume?.inside,
             setCurrent: (pass) => {
                 if (pass) underWay.current = pass;
                 else delete underWay.current;
@@ -431,6 +460,7 @@ export async function executeRun(request: RunRequest): Promise<Run> {
         edges: run.edgePath,
         keyPrefix: '',
         depth: 0,
+        resume: carried.inside,
         setCurrent: (pass) => {
             if (pass) run.current = pass;
             else delete run.current;
@@ -446,6 +476,11 @@ export async function executeRun(request: RunRequest): Promise<Run> {
         case 'stopped':
             return finish('failed', end.message);
         case 'returned':
+            // A sub-flow run on its own ends at its Return, as the flow running it would go on from it.
+            if (isSubflow(flow)) {
+                run.disposition = `returned ${end.node.name}`;
+                return finish('completed');
+            }
             return finish(
                 'failed',
                 `${end.node.name} hands back to a flow that runs this one, but this run started here, not in another flow.`,
