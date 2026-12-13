@@ -1,22 +1,27 @@
-import type { JSX, ReactNode } from 'react';
+import type { JSX, ReactNode, RefObject } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Background,
     BackgroundVariant,
     BaseEdge,
     type Connection,
+    ControlButton,
     Controls,
     type Edge,
     type EdgeChangeset,
     type EdgeProps,
     getBezierPath,
+    getViewportForBounds,
     Handle,
+    type InternalNode,
     MiniMap,
     type Node,
     type NodeChangeset,
     type NodeProps,
+    Panel,
     Position,
     ReactFlow,
+    useReactFlow,
 } from '@xyflow/react';
 import {
     type Available,
@@ -40,6 +45,7 @@ import {
     type SlotCheck,
     slotTypeLabel,
 } from '@shared/flow';
+import { estimateBox, type NodeBox, tidyLayout, type XY } from '@shared/layout';
 import type { MonitorFinding, Pass, PassUnderWay } from '@shared/trace';
 import type { OutlookDrag } from '@shared/ipc';
 import { activity } from '../activity';
@@ -323,6 +329,137 @@ function Wire({
 const nodeTypes = {card: NodeCard};
 const edgeTypes = {wire: Wire};
 
+/** How far the canvas zooms out and in. */
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 2.5;
+/** How long the cards take to slide to where a tidy puts them, the view following. */
+const SLIDE_MS = 400;
+/** How long Undo is offered after a tidy. */
+const UNDO_MS = 10_000;
+
+/** Eases a slide in and out, so the cards neither jump off nor stop dead. */
+const easeInOut = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+/**
+ * A card's box as the canvas drew it: its measured size, and where its handles
+ * sit. Estimated, like a card not drawn yet, until React Flow has measured it.
+ */
+function measuredBox(node: FlowNode, drawn: InternalNode | undefined): NodeBox {
+    const guess = estimateBox(node);
+    const width = drawn?.measured.width;
+    const height = drawn?.measured.height;
+    if (!drawn || !width || !height) return guess;
+    const middle = (handle: { y: number; height: number }): number => handle.y + handle.height / 2;
+    const into = drawn.internals.handleBounds?.target?.[0];
+    const outOf = drawn.internals.handleBounds?.source ?? [];
+    return {
+        width,
+        height,
+        inY: into ? middle(into) : height / 2,
+        outY: Object.fromEntries(
+            outputPorts(node).map((port) => {
+                const handle = outOf.find((h) => h.id === port.id);
+                return [port.id, handle ? middle(handle) : (guess.outY[port.id] ?? height / 2)];
+            }),
+        ),
+    };
+}
+
+/** Three cards wired one to two, for the tidy button. */
+function TidyIcon(): JSX.Element {
+    return (
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="1" y="12" width="10" height="8" rx="1.5"/>
+            <rect x="21" y="2" width="10" height="8" rx="1.5"/>
+            <rect x="21" y="22" width="10" height="8" rx="1.5"/>
+            <rect x="11" y="15" width="5" height="2"/>
+            <rect x="15" y="5" width="2" height="22"/>
+            <rect x="16" y="5" width="5" height="2"/>
+            <rect x="16" y="25" width="5" height="2"/>
+        </svg>
+    );
+}
+
+/**
+ * The zoom controls, with a button that tidies the canvas: every node placed
+ * again along its wires (see `tidyLayout`), the view following them there. Undo
+ * puts them back, for a while after. Inside React Flow, to read how big each
+ * card was drawn and where its handles are.
+ */
+function TidyControls({flow, canvas, onArrange}: {
+    flow: Flow;
+    canvas: RefObject<HTMLDivElement | null>;
+    onArrange(to: ReadonlyMap<string, XY>): void;
+}): JSX.Element {
+    const reactFlow = useReactFlow();
+    /** Where the cards stood before the last tidy, while Undo is offered. */
+    const [before, setBefore] = useState<{ flowId: string; at: ReadonlyMap<string, XY> } | null>(null);
+    useEffect(() => {
+        if (!before) return;
+        const timer = setTimeout(() => setBefore(null), UNDO_MS);
+        return () => clearTimeout(timer);
+    }, [before]);
+
+    /** Moves the cards to `to`, and the view to take in where they are going. */
+    const move = (to: ReadonlyMap<string, XY>): void => {
+        onArrange(to);
+        const rect = {left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity};
+        for (const node of flow.nodes) {
+            const at = to.get(node.id) ?? node.position;
+            const box = measuredBox(node, reactFlow.getInternalNode(node.id));
+            rect.left = Math.min(rect.left, at.x);
+            rect.top = Math.min(rect.top, at.y);
+            rect.right = Math.max(rect.right, at.x + box.width);
+            rect.bottom = Math.max(rect.bottom, at.y + box.height);
+        }
+        const pane = canvas.current;
+        if (!pane || rect.left === Infinity) return;
+        const bounds = {x: rect.left, y: rect.top, width: rect.right - rect.left, height: rect.bottom - rect.top};
+        // As the Fit View button does: a 5% margin, and never closer in than full size.
+        const view = getViewportForBounds(bounds, pane.clientWidth, pane.clientHeight, MIN_ZOOM, 1, '5%');
+        void reactFlow.setViewport(view, {duration: SLIDE_MS});
+    };
+
+    const tidy = (): void => {
+        const to = tidyLayout(flow, (node) => measuredBox(node, reactFlow.getInternalNode(node.id)));
+        const moved = flow.nodes.some((n) => {
+            const at = to.get(n.id);
+            return at && (at.x !== n.position.x || at.y !== n.position.y);
+        });
+        if (!moved) return;
+        setBefore({flowId: flow.id, at: new Map(flow.nodes.map((n) => [n.id, n.position]))});
+        move(to);
+    };
+
+    const undo = (): void => {
+        if (!before) return;
+        setBefore(null);
+        // A node added since stays where it was put; one removed is not brought back.
+        move(new Map([...before.at].filter(([id]) => flow.nodes.some((n) => n.id === id))));
+    };
+
+    return (
+        <>
+            <Controls showInteractive={false}>
+                <ControlButton
+                    onClick={tidy}
+                    disabled={flow.nodes.length < 2}
+                    title="Tidy up: line the nodes up along their wires"
+                    aria-label="Tidy up the layout"
+                >
+                    <TidyIcon/>
+                </ControlButton>
+            </Controls>
+            {before?.flowId === flow.id && (
+                <Panel position="bottom-center" className="tidy-note">
+                    <span>Tidied the layout.</span>
+                    <button onClick={undo}>Undo</button>
+                </Panel>
+            )}
+        </>
+    );
+}
+
 /**
  * React Flow takes plain colour strings rather than CSS variables, so read the
  * token off the document. Called during render, after the theme attribute is
@@ -426,6 +563,53 @@ export function FlowCanvas({
     const [measured, setMeasured] = useState<ReadonlyMap<string, { width: number; height: number }>>(
         () => new Map(),
     );
+    /**
+     * Where each card is drawn while it slides to where a tidy put it: the flow
+     * holds the new place from the start, so this is only what is on screen.
+     * Empty when nothing is sliding.
+     */
+    const [sliding, setSliding] = useState<ReadonlyMap<string, XY>>(() => new Map());
+    const slideFrame = useRef(0);
+    const slidingNow = useRef(sliding);
+    slidingNow.current = sliding;
+    const stopSliding = useCallback(() => {
+        cancelAnimationFrame(slideFrame.current);
+        setSliding((now) => (now.size === 0 ? now : new Map()));
+    }, []);
+    useEffect(() => () => cancelAnimationFrame(slideFrame.current), []);
+
+    /** Moves every card `to` names in one edit, and slides each there from where it is drawn. */
+    const arrange = useCallback(
+        (to: ReadonlyMap<string, XY>) => {
+            const from = new Map(flow.nodes.map((n) => [n.id, slidingNow.current.get(n.id) ?? n.position]));
+            onChange({...flow, nodes: flow.nodes.map((n) => ({...n, position: to.get(n.id) ?? n.position}))});
+            cancelAnimationFrame(slideFrame.current);
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                setSliding(new Map());
+                return;
+            }
+            const frame = (t: number): ReadonlyMap<string, XY> => {
+                const e = easeInOut(t);
+                return new Map([...to].map(([id, end]) => {
+                    const start = from.get(id) ?? end;
+                    return [id, {x: start.x + (end.x - start.x) * e, y: start.y + (end.y - start.y) * e}];
+                }));
+            };
+            setSliding(frame(0));
+            const began = performance.now();
+            const step = (now: number): void => {
+                const t = (now - began) / SLIDE_MS;
+                if (t >= 1) {
+                    setSliding(new Map());
+                    return;
+                }
+                setSliding(frame(t));
+                slideFrame.current = requestAnimationFrame(step);
+            };
+            slideFrame.current = requestAnimationFrame(step);
+        },
+        [flow, onChange],
+    );
 
     const rfNodes: Node[] = useMemo(
         () =>
@@ -435,7 +619,7 @@ export function FlowCanvas({
                 return {
                     id: n.id,
                     type: 'card',
-                    position: n.position,
+                    position: sliding.get(n.id) ?? n.position,
                     measured: measured.get(n.id),
                     selected: n.id === selectedNodeId,
                     data: {
@@ -451,7 +635,7 @@ export function FlowCanvas({
                     } satisfies NodeData,
                 };
             }),
-        [flow.nodes, measured, selectedNodeId, highlight, mailDrag, dropTarget, slots, tokens, flowNames],
+        [flow.nodes, measured, sliding, selectedNodeId, highlight, mailDrag, dropTarget, slots, tokens, flowNames],
     );
 
     const removeEdge = useCallback(
@@ -490,6 +674,8 @@ export function FlowCanvas({
                 if (change.type === 'dimensions' && change.dimensions) {
                     sized.set(change.id, change.dimensions);
                 } else if (change.type === 'position' && change.position) {
+                    // A card picked up mid-slide stays under the pointer.
+                    stopSliding();
                     const {position} = change;
                     nodes = nodes.map((n) => (n.id === change.id ? {...n, position} : n));
                     touched = true;
@@ -510,7 +696,7 @@ export function FlowCanvas({
             }
             if (touched) onChange({...flow, nodes, edges});
         },
-        [flow, onChange, onSelect, selectedNodeId],
+        [flow, onChange, onSelect, selectedNodeId, stopSliding],
     );
 
     const onEdgesChange = useCallback(
@@ -629,8 +815,8 @@ export function FlowCanvas({
                 }}
                 fitView
                 fitViewOptions={{maxZoom: 1}}
-                minZoom={0.2}
-                maxZoom={2.5}
+                minZoom={MIN_ZOOM}
+                maxZoom={MAX_ZOOM}
                 // Delete alongside Backspace, for whichever key the keyboard has. React
                 // Flow ignores both while a field has focus, so the inspector is safe.
                 deleteKeyCode={['Backspace', 'Delete']}
@@ -638,7 +824,7 @@ export function FlowCanvas({
                 defaultEdgeOptions={{animated: false, interactionWidth: 24}}
             >
                 <Background variant={BackgroundVariant.Dots} gap={22} size={1} color={cssVar('--grid')}/>
-                <Controls showInteractive={false}/>
+                <TidyControls flow={flow} canvas={wrapper} onArrange={arrange}/>
                 <MiniMap
                     pannable
                     zoomable

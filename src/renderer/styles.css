@@ -2896,6 +2896,19 @@ button.add-field:hover:not(:disabled) {
     border-left-color: var(--line);
 }
 
+/* After the tidy button has moved every card, the offer to put them back. */
+.tidy-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 6px 5px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    white-space: nowrap;
+}
+
 /* The attribution stays — React Flow's licence asks for it. Just tone it down. */
 .react-flow__attribution {
     background: transparent;

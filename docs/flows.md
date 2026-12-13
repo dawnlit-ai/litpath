@@ -4,6 +4,14 @@ A **flow** is a graph with a trigger, or several, and any number of branches. Ea
 output port, and the engine follows the single edge attached to it — so a run is a readable path rather than a cloud
 of concurrent activity.
 
+**Tidying the canvas.** The last button under the zoom controls lays every node out again: left to right along its
+wires, from the trigger or Input, each node a column after everything that leads to it, each port's wire leaving above
+the next one's, and the main path (*Done*, *Drafted*, a category) kept as level as it can be. A card is moved out of the
+way of a wire that passes it on the way to somewhere further on, a shared *Failed* say, so no wire runs hidden behind
+one. Flows on one canvas that share no wire are stacked one under another, and nodes with no wire at all are set in a
+row underneath. The cards slide to their new places and the view follows them; for ten seconds after, **Undo** at the
+foot of the canvas puts them back. It changes where nodes are and nothing else.
+
 ## The nodes
 
 - **Outlook Trigger** — polls a mailbox through the real Outlook client and starts one run per new email. Tick the
