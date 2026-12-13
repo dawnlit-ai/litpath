@@ -198,9 +198,11 @@ function LiveRow({live}: { live: LiveText }): JSX.Element {
  * keeps its card when it finishes, so what was being watched stays in view.
  * `onMenu`, when given, is what right-clicking it offers.
  */
-function PassCard({pass, onMenu}: {
+function PassCard({pass, onMenu, onOpenSubflow}: {
     pass: Pass | PassUnderWay;
-    onMenu?: (x: number, y: number) => void
+    onMenu?: (x: number, y: number) => void;
+    /** Opens the sub-flow a Sub-flow node's pass ran, on this run's pass through it. */
+    onOpenSubflow(flowId: string, seq: number): void;
 }): JSX.Element {
     const done = 'status' in pass;
     const live = done ? undefined : pass.live;
@@ -258,10 +260,18 @@ function PassCard({pass, onMenu}: {
             <div className="pass-summary">{done ? pass.summary : activity(pass)}</div>
             {inner.length > 0 && (
                 <div className="pass-children">
-                    {pass.subflow && <div className="pass-children-title">In {pass.subflow.flowName}</div>}
+                    {pass.subflow && (
+                        <button
+                            className="link pass-children-title"
+                            title={`Open ${pass.subflow.flowName} on its own canvas, with this run lit up on it`}
+                            onClick={() => pass.subflow && onOpenSubflow(pass.subflow.flowId, pass.seq)}
+                        >
+                            In {pass.subflow.flowName} ↗
+                        </button>
+                    )}
                     {/* A sub-flow's passes are not continued from on their own: the run picks up at the Sub-flow node. */}
                     {inner.map((child) => (
-                        <PassCard key={child.seq} pass={child}/>
+                        <PassCard key={child.seq} pass={child} onOpenSubflow={onOpenSubflow}/>
                     ))}
                 </div>
             )}
@@ -300,6 +310,9 @@ interface Props {
 
     /** Wind a finished run back to just before its pass `seq`, and run on from that pass's node. */
     onContinue(runId: string, seq: number): void;
+
+    /** Open the sub-flow `flowId` on its own canvas, showing the run's pass `seq` through it. */
+    onOpenSubflow(flowId: string, runId: string, seq: number): void;
 }
 
 export function RunsPanel({
@@ -313,6 +326,7 @@ export function RunsPanel({
                               onRemove,
                               onRerun,
                               onContinue,
+                              onOpenSubflow,
                           }: Props): JSX.Element {
     const [menu, setMenu] = useState<{ run: RunSummary; x: number; y: number } | null>(null);
     /** A pass of the selected run, right-clicked, and where. */
@@ -465,6 +479,7 @@ export function RunsPanel({
                             <PassCard
                                 key={pass.seq}
                                 pass={pass}
+                                onOpenSubflow={(flowId, seq) => onOpenSubflow(flowId, selected.id, seq)}
                                 onMenu={
                                     selected.status === 'running' || !('status' in pass)
                                         ? undefined

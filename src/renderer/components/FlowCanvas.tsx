@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Background,
@@ -356,6 +356,12 @@ interface Props {
 
     /** The selected run was asked to continue from this node. */
     onContinueRun(nodeId: string): void;
+
+    /** A Sub-flow node was asked to open the sub-flow it runs. */
+    onOpenSubflow(nodeId: string): void;
+
+    /** Drawn over the top of the canvas: on a sub-flow's, which run its lit-up path is. */
+    overlay?: ReactNode;
 }
 
 /** What the node palette puts on a drag: the kind of node to place. */
@@ -374,6 +380,8 @@ export function FlowCanvas({
                                onRunOutlookSelected,
                                continuable,
                                onContinueRun,
+                               onOpenSubflow,
+                               overlay,
                            }: Props): JSX.Element {
     const wrapper = useRef<HTMLDivElement>(null);
     /**
@@ -398,11 +406,14 @@ export function FlowCanvas({
         ...(node.kind === 'trigger.outlook'
             ? [{label: 'Run the email selected in Outlook', onSelect: () => onRunOutlookSelected(node.id)}]
             : []),
+        ...(node.config.kind === 'subflow' && node.config.flow
+            ? [{label: 'Open sub-flow', onSelect: () => onOpenSubflow(node.id)}]
+            : []),
         ...(continuable?.has(node.id)
             ? [
                 {
                     label: 'Continue the selected run from here',
-                    separator: node.kind === 'trigger.outlook',
+                    separator: node.kind === 'trigger.outlook' || node.kind === 'subflow',
                     onSelect: () => onContinueRun(node.id),
                 },
             ]
@@ -598,6 +609,9 @@ export function FlowCanvas({
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
                 onNodeClick={(_e, node) => onSelect(node.id)}
+                onNodeDoubleClick={(_e, node) => {
+                    if ((node.data as NodeData).flowNode.kind === 'subflow') onOpenSubflow(node.id);
+                }}
                 onNodeContextMenu={(e, node) => {
                     const {flowNode} = node.data as NodeData;
                     if (menuItems(flowNode).length === 0) return;
@@ -633,6 +647,8 @@ export function FlowCanvas({
                     nodeColor={(n) => cssVar(`--k-${NODE_KIND_META[(n.data as NodeData).flowNode.kind].token}`)}
                 />
             </ReactFlow>
+
+            {overlay}
 
             {menu && (
                 <ContextMenu

@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    callersOf,
     checkSlots,
     findTriggers,
     isSubflow,
@@ -13,8 +14,8 @@ import {
     schemaUsers,
     triggerConfig,
 } from '@shared/flow';
-import type { SchemaSummary } from '@shared/ipc';
-import { type EmailEnvelope, type Run, type RunSummary, toSummary } from '@shared/trace';
+import type { RunFocus, SchemaSummary } from '@shared/ipc';
+import { type EmailEnvelope, type Run, type RunSummary, subflowCalls, toSummary } from '@shared/trace';
 import type { LogEntry } from '@shared/log';
 import type { EngineStatus, SkillSummary } from '@shared/settings';
 import { errorMessage } from '@shared/util';
@@ -31,6 +32,7 @@ import { TestRunDialog } from './components/TestRunDialog';
 import { ThemeButton } from './components/ThemeButton';
 import { WindowControls } from './components/WindowControls';
 import { useErrorBanner } from './errorBanner';
+import { time } from './format';
 import { dataTokens } from './slotColors';
 
 /** Matches what main keeps, so the window never holds lines main has let go. */
@@ -53,9 +55,11 @@ const isProblem = (entry: LogEntry): boolean => entry.level === 'warn' || entry.
 interface Props {
     /** The flow this window was opened for. Another arrives on `on.openFlow`. */
     initialFlowId: string;
+    /** The run it was opened to show, if any. */
+    initialFocus?: RunFocus;
 }
 
-export function App({initialFlowId}: Props): JSX.Element {
+export function App({initialFlowId, initialFocus}: Props): JSX.Element {
     const [flow, setFlow] = useState<Flow | null>(null);
     /** The open flow's file, for the rename dialog and the topbar's tooltip. */
     const [file, setFile] = useState<string | null>(null);
@@ -78,6 +82,12 @@ export function App({initialFlowId}: Props): JSX.Element {
     const answering = useRef<((ok: boolean) => void) | null>(null);
     const [dockCollapsed, setDockCollapsed] = useState(false);
     const [dockTab, setDockTab] = useState<'runs' | 'console'>('runs');
+    /**
+     * On a sub-flow's canvas, which of the selected run's passes through it is
+     * shown, by its Sub-flow node's pass: for a run that ran it more than once.
+     * Kept with the run's id, so it lapses once another run is selected.
+     */
+    const [callFocus, setCallFocus] = useState<RunFocus | null>(null);
     const [logEntries, setLogEntries] = useState<LogEntry[]>([]);
     const [consoleView, setConsoleView] = useState<ConsoleView>(DEFAULT_CONSOLE_VIEW);
     /** Warnings and errors logged since the console was last on screen. */
@@ -133,14 +143,31 @@ export function App({initialFlowId}: Props): JSX.Element {
 
     // ── Boot ───────────────────────────────────────────────────────────────
 
+    /** Selects the run `focus` names, and which of its passes through this sub-flow to show, in the Runs tab. */
+    const focusRun = useCallback(
+        async (focus: RunFocus) => {
+            const run = await window.api.runs.get(focus.runId);
+            if (!run) {
+                setError('That run is no longer stored — it was deleted.');
+                return;
+            }
+            setSelectedRun(run);
+            setCallFocus(focus);
+            setDockTab('runs');
+            setDockCollapsed(false);
+        },
+        [setError],
+    );
+
     useEffect(() => {
         void (async () => {
             setStatus(await window.api.engine.status());
             void window.api.workspace.current().then((open) => setWorkspaceName(open?.name ?? ''));
             await readFlow(initialFlowId);
             refreshRuns();
+            if (initialFocus) await focusRun(initialFocus);
         })();
-    }, [initialFlowId, readFlow, refreshRuns]);
+    }, [initialFlowId, initialFocus, readFlow, refreshRuns, focusRun]);
 
     // Subscribed before the list is asked for, so nothing logged in between is lost;
     // mergeLog drops whatever arrives both ways.
@@ -253,17 +280,20 @@ export function App({initialFlowId}: Props): JSX.Element {
     /** The welcome window picked another flow, and this is the window to show it. */
     useEffect(
         () =>
-            window.api.on.openFlow((nextId) => {
-                if (nextId === flowId) return;
+            window.api.on.openFlow((nextId, focus) => {
+                if (nextId === flowId) {
+                    if (focus) void focusRun(focus);
+                    return;
+                }
                 // The hash is what this window was opened with and what a reload reads,
                 // so it follows the flow rather than naming the one it started on.
                 history.replaceState(null, '', `#flow=${encodeURIComponent(nextId)}`);
                 flushSave();
                 setSelectedNodeId(null);
                 setSelectedRun(null);
-                void readFlow(nextId);
+                void readFlow(nextId).then(() => focus && focusRun(focus));
             }),
-        [flowId, flushSave, readFlow],
+        [flowId, flushSave, readFlow, focusRun],
     );
 
     const updateFlow = useCallback(
@@ -333,8 +363,28 @@ export function App({initialFlowId}: Props): JSX.Element {
 
     // ── Run highlighting ───────────────────────────────────────────────────
 
+    /**
+     * On a sub-flow's canvas, the selected run's passes through it — it started in
+     * another flow — and the one shown: the one asked for, or else the last.
+     */
+    const calls = useMemo(
+        () => (selectedRun && flow && selectedRun.flowId !== flow.id && isSubflow(flow) ? subflowCalls(selectedRun, flow.id) : []),
+        [selectedRun, flow],
+    );
+    const shownCall =
+        calls.find((c) => callFocus?.runId === selectedRun?.id && c.pass.seq === callFocus?.seq) ?? calls.at(-1);
+
     const highlight: CanvasHighlight | null = useMemo(() => {
-        if (!selectedRun || !flow || selectedRun.flowId !== flow.id) return null;
+        if (!selectedRun || !flow) return null;
+        if (selectedRun.flowId !== flow.id) {
+            if (!shownCall) return null;
+            const {pass} = shownCall;
+            return {
+                passes: new Map((pass.children ?? []).map((p) => [p.nodeId, p])),
+                takenEdges: new Set(pass.edgePath ?? []),
+                current: 'status' in pass ? undefined : pass.current,
+            };
+        }
         return {
             passes: new Map(selectedRun.passes.map((p) => [p.nodeId, p])),
             takenEdges: new Set(selectedRun.edgePath),
@@ -344,7 +394,17 @@ export function App({initialFlowId}: Props): JSX.Element {
                 (f) => f.nodeId as string,
             ),
         };
-    }, [selectedRun, flow]);
+    }, [selectedRun, flow, shownCall]);
+
+    /**
+     * Opens the sub-flow a Sub-flow node runs, on a canvas of its own, showing the
+     * selected run's pass through it when the run made one at `nodeId`.
+     */
+    const openSubflow = (subId: string, nodeId?: string | null): void => {
+        const at = nodeId ? (highlight?.passes.get(nodeId) ?? (highlight?.current?.nodeId === nodeId ? highlight.current : undefined)) : undefined;
+        const focus = selectedRun && at?.subflow?.flowId === subId ? {runId: selectedRun.id, seq: at.seq} : undefined;
+        void window.api.window.openFlow(subId, 'new', focus);
+    };
 
     /**
      * The pass the selected run can be continued from at each node it visited, on
@@ -352,9 +412,10 @@ export function App({initialFlowId}: Props): JSX.Element {
      * visit, the one its card shows; the runs panel offers every pass.
      */
     const continuable: ReadonlyMap<string, number> | null = useMemo(() => {
-        if (!highlight || !selectedRun || selectedRun.status === 'running') return null;
+        // Only on the run's own flow: a sub-flow's passes are continued from at its Sub-flow node.
+        if (!highlight || !selectedRun || selectedRun.status === 'running' || selectedRun.flowId !== flow?.id) return null;
         return new Map(selectedRun.passes.map((p) => [p.nodeId, p.seq]));
-    }, [highlight, selectedRun]);
+    }, [highlight, selectedRun, flow]);
     const continuableNodes = useMemo(() => continuable && new Set(continuable.keys()), [continuable]);
 
     // ── Actions ────────────────────────────────────────────────────────────
@@ -526,6 +587,45 @@ export function App({initialFlowId}: Props): JSX.Element {
     }
 
     const watching = status?.flowIds.includes(flow.id) === true;
+    /** The flows that run this one, when it is a sub-flow, by name. */
+    const runBy = [...new Set(callersOf(others, flow.id).map(({flow: caller}) => `“${caller.name}”`))];
+
+    /** On a sub-flow's canvas, what the selected run's lit-up path is: which run, and which of its passes through it. */
+    let runNote: JSX.Element | undefined;
+    if (selectedRun && selectedRun.flowId !== flow.id && isSubflow(flow)) {
+        const run = selectedRun;
+        runNote = shownCall ? (
+            <div className="canvas-note">
+                <span>
+                    Run of “{run.flowName}”, {time(run.startedAt)}, through {shownCall.pass.nodeName} (pass{' '}
+                    {shownCall.pass.seq})
+                </span>
+                {calls.length > 1 && (
+                    <select
+                        className="compact"
+                        aria-label="Which pass through this sub-flow"
+                        value={shownCall.pass.seq}
+                        onChange={(e) => setCallFocus({runId: run.id, seq: Number(e.target.value)})}
+                    >
+                        {calls.map((c) => (
+                            <option key={c.pass.seq} value={c.pass.seq}>
+                                pass {c.pass.seq} · {[run.flowName, ...c.within.map((p) => p.nodeName), c.pass.nodeName].join(' › ')}
+                            </option>
+                        ))}
+                    </select>
+                )}
+                <button
+                    className="compact"
+                    title={`Open “${run.flowName}”, where this run started, showing it`}
+                    onClick={() => void window.api.window.openFlow(run.flowId, 'new', {runId: run.id})}
+                >
+                    Open {run.flowName}
+                </button>
+            </div>
+        ) : (
+            <div className="canvas-note quiet">The selected run didn’t run this sub-flow.</div>
+        );
+    }
     const mailboxes = status?.watching.filter((w) => w.flowId === flow.id).length ?? 0;
     const library: Library = {workspaceName, skills, onRefresh: refreshSkills};
     const shelf: SchemaShelf = {
@@ -570,7 +670,7 @@ export function App({initialFlowId}: Props): JSX.Element {
                 {isSubflow(flow) ? (
                     <span className="status-pill"
                           title="It starts at an Input: other flows run it through a Sub-flow node, and it is never watched itself">
-                        Sub-flow
+                        {runBy.length > 0 ? `Sub-flow · run by ${runBy.join(', ')}` : 'Sub-flow · run by no flow yet'}
                     </span>
                 ) : (
                     <>
@@ -631,6 +731,11 @@ export function App({initialFlowId}: Props): JSX.Element {
                             const seq = continuable?.get(nodeId);
                             if (selectedRun && seq !== undefined) continueRun(selectedRun.id, seq);
                         }}
+                        onOpenSubflow={(nodeId) => {
+                            const node = flow.nodes.find((n) => n.id === nodeId);
+                            if (node?.config.kind === 'subflow' && node.config.flow) openSubflow(node.config.flow, nodeId);
+                        }}
+                        overlay={runNote}
                     />
                     <Pane
                         className={`dock${dockCollapsed ? ' collapsed' : ''}`}
@@ -677,6 +782,9 @@ export function App({initialFlowId}: Props): JSX.Element {
                                 onRemove={(runId) => void removeRun(runId)}
                                 onRerun={rerun}
                                 onContinue={continueRun}
+                                onOpenSubflow={(subId, runId, seq) =>
+                                    void window.api.window.openFlow(subId, 'new', {runId, seq})
+                                }
                             />
                         )}
                         {!dockCollapsed && dockTab === 'console' && (
@@ -703,7 +811,7 @@ export function App({initialFlowId}: Props): JSX.Element {
                             onChange={updateNode}
                             shelf={shelf}
                             accounts={[...new Set(findTriggers(flow).map((n) => triggerConfig(n)?.account ?? '').filter(Boolean))]}
-                            flows={{flow, others, open: (id) => void window.api.window.openFlow(id, 'new')}}
+                            flows={{flow, others, open: (id) => openSubflow(id, selectedNodeId)}}
                             onDelete={deleteNode}
                         />
                     </div>

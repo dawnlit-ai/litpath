@@ -18,6 +18,7 @@ import {
     callersOf,
     editSchemas,
     emptyFlow,
+    emptySubflow,
     type Flow,
     isSubflow,
     parseFlow,
@@ -27,7 +28,7 @@ import {
 } from '@shared/flow';
 import { toFolderName } from '@shared/naming';
 import { isObject, together } from '@shared/util';
-import type { FlowEntry, SaveOutcome } from '@shared/ipc';
+import type { FlowEntry, FlowKind, SaveOutcome } from '@shared/ipc';
 
 /**
  * A flow is a file in the open workspace's `flows` folder, named after it, and
@@ -219,9 +220,9 @@ export function setFlowFileName(flowId: string, requested: string): FlowEntry {
 
 // ── Making and unmaking ──────────────────────────────────────────────────
 
-/** A new, empty flow in the open workspace. */
-export function createFlow(name: string): Flow {
-    return createIn(emptyFlow(randomUUID(), name));
+/** A new flow in the open workspace: an empty one, or a sub-flow with an Input wired to a Return. */
+export function createFlow(name: string, kind: FlowKind = 'flow'): Flow {
+    return createIn((kind === 'subflow' ? emptySubflow : emptyFlow)(randomUUID(), name));
 }
 
 /**

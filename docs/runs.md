@@ -11,7 +11,8 @@ Every email produces a `Run`, and every node it touches produces a `Pass`:
 - when it started and finished
 
 Select a run in the bottom panel and the canvas lights up the exact nodes and edges that email traveled, with each node
-showing its pass number and outcome.
+showing its pass number and outcome. Its passes inside a [sub-flow](flows.md#sub-flows) light up on the sub-flow's
+own canvas: open it from the Sub-flow node, or from the link above those passes in the run's path.
 
 A run under way shows where it is as it goes. The node it is at pulses amber on the canvas, saying what it is doing —
 waiting for the model, running a tool, writing — and in the panel its pass sits open below the finished ones, with

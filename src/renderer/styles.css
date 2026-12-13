@@ -1946,6 +1946,18 @@ button.wide {
     margin-bottom: 8px;
 }
 
+/* Heads the sub-flows in the start window's list of flows, after the flows that run them. */
+.list-group-head {
+    margin: 14px 0 4px;
+    padding: 0 10px 4px;
+    font-size: 0.85em;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+}
+
 /* One thing a sub-flow's Input takes: its name, schema and description, set apart from the next. */
 .subflow-input {
     padding-bottom: 8px;
@@ -1961,8 +1973,8 @@ button.wide {
 }
 
 .pass-children-title {
+    display: block;
     font-size: 0.9em;
-    color: var(--muted);
     margin-bottom: 4px;
 }
 
@@ -2852,6 +2864,36 @@ button.add-field:hover:not(:disabled) {
 .canvas-empty > .empty {
     max-width: 330px;
     line-height: 1.5;
+}
+
+/* On a sub-flow's canvas, which run its lit-up path is, and which of its passes through it. */
+.canvas-note {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 24px);
+    padding: 6px 10px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--k-subflow);
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    white-space: nowrap;
+}
+
+.canvas-note > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.canvas-note.quiet {
+    color: var(--muted);
+    border-left-color: var(--line);
 }
 
 /* The attribution stays — React Flow's licence asks for it. Just tone it down. */

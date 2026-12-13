@@ -1,7 +1,7 @@
 import { app, BrowserWindow, type Input, type Rectangle, screen } from 'electron';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { IPC, type OpenWhere } from '@shared/ipc';
+import { IPC, type OpenWhere, type RunFocus } from '@shared/ipc';
 import { type DisplayArea, WINDOW_KINDS, WINDOW_SIZES, type WindowKind, type WindowSize } from '@shared/settings';
 import { getSettings } from './store/settingsStore';
 
@@ -294,17 +294,19 @@ export function showSettings(): void {
 /**
  * Put a flow on a canvas. A flow already open raises its window, since two
  * canvases on one file would save over each other. Otherwise `where` picks the
- * last-used canvas or a new one.
+ * last-used canvas or a new one. With `focus`, the canvas shows that run.
  */
-export function openFlow(flowId: string, where: OpenWhere = 'current'): void {
+export function openFlow(flowId: string, where: OpenWhere = 'current', focus?: RunFocus): void {
     const already = projects.find((p) => p.flowId === flowId);
     const current = projects[0];
     if (already) {
+        // Told only when there is a run to show: it is showing the flow already.
+        if (focus) already.win.webContents.send(IPC.evtOpenFlow, {flowId, focus});
         raise(already.win);
     } else if (where === 'current' && current) {
         // The window keeps its place in the list; only the flow on it changes.
         current.flowId = flowId;
-        current.win.webContents.send(IPC.evtOpenFlow, flowId);
+        current.win.webContents.send(IPC.evtOpenFlow, {flowId, focus});
         raise(current.win);
     } else {
         // `beside` reads the canvas in front, so it is asked before the new one
@@ -312,11 +314,19 @@ export function openFlow(flowId: string, where: OpenWhere = 'current'): void {
         const win = make(beside(sizedAs('canvas')));
         if (getSettings().canvasMaximized) win.maximize();
         track({win, flowId});
-        load(win, `flow=${encodeURIComponent(flowId)}`);
+        load(win, canvasHash(flowId, focus));
     }
     // Closed after the canvas exists, so the app is never momentarily windowless —
     // which on Windows and Linux is what quitting looks like.
     if (welcome && !welcome.isDestroyed()) welcome.close();
+}
+
+/** What a canvas window is loaded with: `flow=<id>`, and the run it shows, if any. */
+function canvasHash(flowId: string, focus?: RunFocus): string {
+    const params = new URLSearchParams({flow: flowId});
+    if (focus) params.set('run', focus.runId);
+    if (focus?.seq !== undefined) params.set('call', String(focus.seq));
+    return params.toString();
 }
 
 /** Close every canvas: their flows belong to a workspace no longer open. Shows the start page first, so the app is never windowless. */

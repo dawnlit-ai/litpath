@@ -1,7 +1,10 @@
 import type { JSX, MouseEvent, ReactNode } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import {
+    callersOf,
+    findInput,
     findTriggers,
+    inputSlots,
     isSubflow,
     type Flow,
     type JsonSchema,
@@ -55,7 +58,8 @@ type Sort = 'recent' | 'name';
 type Tab = 'flows' | 'skills' | 'schemas' | 'mcp' | 'readme';
 
 type Dialog =
-    | { kind: 'new' }
+    /** A new flow, or a new sub-flow, which starts with an Input wired to a Return. */
+    | { kind: 'new'; subflow?: boolean }
     | { kind: 'new-workspace' }
     /** A flow chosen while a canvas is up on another: which window it lands on. */
     | { kind: 'open'; flow: Flow; current: string }
@@ -88,6 +92,27 @@ function shape(flow: Flow): string {
     const nodes = `${flow.nodes.length} node${flow.nodes.length === 1 ? '' : 's'}`;
     if (isSubflow(flow)) return `${nodes} · sub-flow`;
     return triggers === 0 ? `${nodes} · no trigger` : `${nodes} · ${triggers} trigger${triggers === 1 ? '' : 's'}`;
+}
+
+/**
+ * A sub-flow's ins and outs and the flows that run it, or the sub-flows a flow
+ * runs, for its row: '' for a flow that runs none. `all` is every flow in the workspace.
+ */
+function subflowMeta(flow: Flow, all: Flow[]): string {
+    if (isSubflow(flow)) {
+        const input = findInput(flow);
+        const takes = input?.config.kind === 'subflow.input' ? inputSlots(input.config).map((slot) => slot.name) : [];
+        const returns = flow.nodes.filter((n) => n.kind === 'subflow.return').map((n) => n.name);
+        const by = [...new Set(callersOf(all, flow.id).filter((c) => c.flow.id !== flow.id).map((c) => `“${c.flow.name}”`))];
+        return [
+            `takes the email${takes.length > 0 ? `, ${takes.join(', ')}` : ''}`,
+            returns.length > 0 ? `returns ${returns.join(', ')}` : 'returns nothing yet',
+            by.length > 0 ? `run by ${together(by)}` : 'run by no flow',
+        ].join(' · ');
+    }
+    const ids = new Set(flow.nodes.flatMap((n) => (n.config.kind === 'subflow' && n.config.flow ? [n.config.flow] : [])));
+    const names = [...ids].map((id) => all.find((f) => f.id === id)?.name ?? 'a flow no longer here');
+    return names.length > 0 ? `runs ${together(names)}` : '';
 }
 
 /** Why a flow's mail is not being polled, for the badge that says so. */
@@ -439,11 +464,22 @@ export function Welcome(): JSX.Element {
         return [...named.keys()].filter((name) => !there.has(name) && matches(name)).toSorted();
     };
 
-    const shown = ordered(
+    const sorted = ordered(
         (entries ?? []).filter((e) => matches(e.flow.name, fileStem(e.file))),
         (e) => e.flow.name,
         (e) => e.flow.updatedAt,
     );
+    // Flows first, then the sub-flows they run, each in the order picked; the
+    // list is picked through in the order it is shown.
+    const shown = [...sorted.filter((e) => !isSubflow(e.flow)), ...sorted.filter((e) => isSubflow(e.flow))];
+    const firstSubflow = shown.find((e) => isSubflow(e.flow))?.flow.id;
+    /** Every flow in the workspace, for what runs what. */
+    const allFlows = (entries ?? []).map((e) => e.flow);
+    /** The flows that run `entry` as a sub-flow, each as “flow” (node). */
+    const runners = (entry: FlowEntry): string[] =>
+        callersOf(allFlows, entry.flow.id)
+            .filter((c) => c.flow.id !== entry.flow.id)
+            .map((c) => `“${c.flow.name}” (${c.node.name})`);
     // Nothing chosen yet means the top of the list — under the default sort, the
     // flow last worked on, which is the one the window was most likely opened for.
     const flows: Picking<FlowEntry> = {
@@ -674,9 +710,9 @@ export function Welcome(): JSX.Element {
     };
 
     /** A flow you just made is one you meant to draw, so it opens on the canvas. */
-    const create = (name: string): Promise<void> =>
+    const create = (name: string, subflow = false): Promise<void> =>
         attempt(async () => {
-            const made = await window.api.flows.create(name);
+            const made = await window.api.flows.create(name, subflow ? 'subflow' : 'flow');
             refresh();
             await open(made);
         });
@@ -1023,6 +1059,13 @@ export function Welcome(): JSX.Element {
                                     </button>
                                     <button
                                         className="wide"
+                                        title="A flow other flows run through a Sub-flow node: it starts at an Input wired to a Return called Done"
+                                        onClick={() => setDialog({kind: 'new', subflow: true})}
+                                    >
+                                        ＋ New sub-flow
+                                    </button>
+                                    <button
+                                        className="wide"
                                         title="Copies a flow file from elsewhere into this workspace’s flows folder"
                                         onClick={() => void importFile()}
                                     >
@@ -1265,8 +1308,14 @@ export function Welcome(): JSX.Element {
                                 )}
                                 {entries !== null && !noFlows && shown.length === 0 && unmatched}
                                 {shown.map((entry) => (
+                                    <Fragment key={entry.flow.id}>
+                                    {entry.flow.id === firstSubflow && (
+                                        <div className="list-group-head"
+                                             title="Flows that start at an Input, run by other flows through a Sub-flow node">
+                                            Sub-flows
+                                        </div>
+                                    )}
                                     <ListRow
-                                        key={entry.flow.id}
                                         list={flows}
                                         item={entry}
                                         onOpen={() => void open(entry.flow)}
@@ -1292,11 +1341,15 @@ export function Welcome(): JSX.Element {
                                                 )}
                                             </div>
                                             <div className="meta">
-                                                {shape(entry.flow)} · edited {ago(entry.flow.updatedAt)}
+                                                {shape(entry.flow)} ·{' '}
+                                                {[subflowMeta(entry.flow, allFlows), `edited ${ago(entry.flow.updatedAt)}`]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
                                             </div>
                                         </div>
                                         <Where path={entry.file}/>
                                     </ListRow>
+                                    </Fragment>
                                 ))}
                             </PickList>
                         )}
@@ -1709,15 +1762,20 @@ export function Welcome(): JSX.Element {
 
             {dialog?.kind === 'new' && workspace && (
                 <NameDialog
-                    title="New flow"
-                    label="Flow name"
-                    initial="New flow"
+                    title={dialog.subflow ? 'New sub-flow' : 'New flow'}
+                    label={dialog.subflow ? 'Sub-flow name' : 'Flow name'}
+                    initial={dialog.subflow ? 'New sub-flow' : 'New flow'}
                     confirmLabel="Create"
-                    hint={`Saved in ${workspace.name}’s flows folder, in a file named after it.`}
+                    hint={
+                        `Saved in ${workspace.name}’s flows folder, in a file named after it.` +
+                        (dialog.subflow
+                            ? ' It starts at an Input wired to a Return called Done: put its steps between them, and run it from another flow with a Sub-flow node.'
+                            : '')
+                    }
                     onCancel={close}
                     onConfirm={(name) => {
                         close();
-                        void create(name);
+                        void create(name, dialog.subflow === true);
                     }}
                 />
             )}
@@ -1794,7 +1852,17 @@ export function Welcome(): JSX.Element {
                 />
             )}
 
-            {dialog?.kind === 'delete' && (
+            {dialog?.kind === 'delete' && runners(dialog.entry).length > 0 && (
+                <Modal
+                    title={`${dialog.entry.flow.name} is in use`}
+                    onClose={close}
+                    footer={<button className="primary" onClick={close}>OK</button>}
+                >
+                    {`It is run as a sub-flow by ${together(runners(dialog.entry))}. Have those run another flow, or delete them, and then delete it.`}
+                </Modal>
+            )}
+
+            {dialog?.kind === 'delete' && runners(dialog.entry).length === 0 && (
                 <ConfirmDialog
                     title="Delete flow"
                     message={

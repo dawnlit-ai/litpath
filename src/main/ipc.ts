@@ -5,7 +5,9 @@ import {
     type InboxFolderOption,
     IPC,
     type MailboxFolderOption,
+    type FlowKind,
     type OpenWhere,
+    type RunFocus,
     type OutlookDrag,
     type WorkspaceChange,
     type WorkspaceInfo,
@@ -301,7 +303,7 @@ export function registerIpc(): void {
 
     handle(IPC.flowsEntries, () => (workspaceStore.currentWorkspaceInfo() ? flowStore.listFlowEntries() : []));
     handleCanvasSave();
-    handleFlowWrite(IPC.flowsCreate, (name: string) => flowStore.createFlow(name));
+    handleFlowWrite(IPC.flowsCreate, (name: string, kind?: FlowKind) => flowStore.createFlow(name, kind));
     handleFlowWrite(IPC.flowsDuplicate, (source: Flow, name: string) => flowStore.duplicateFlow(source, name));
     handleFlowWrite(IPC.flowsRename, (id: string, name: string) => flowStore.renameFlow(id, name));
     handleFlowWrite(IPC.flowsRemove, (id: string) => {
@@ -479,7 +481,9 @@ export function registerIpc(): void {
         else win.maximize();
     });
     handleWindow(IPC.windowClose, (win) => win.close());
-    handle(IPC.windowOpenFlow, (flowId: string, where?: OpenWhere) => openFlow(flowId, where));
+    handle(IPC.windowOpenFlow, (flowId: string, where?: OpenWhere, focus?: RunFocus) =>
+        openFlow(flowId, where, focus),
+    );
     handle(IPC.windowOpenFlows, () => openFlows());
     handle(IPC.windowShowWelcome, () => showWelcome());
     handle(IPC.windowShowSettings, () => showSettings());

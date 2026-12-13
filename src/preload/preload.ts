@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { type Api, IPC } from '@shared/ipc';
+import { type Api, IPC, type RunFocus } from '@shared/ipc';
 import { errorMessage } from '@shared/util';
 
 /**
@@ -47,7 +47,7 @@ const api: Api = {
     flows: {
         entries: () => call(IPC.flowsEntries),
         save: (flow) => call(IPC.flowsSave, flow),
-        create: (name) => call(IPC.flowsCreate, name),
+        create: (name, kind) => call(IPC.flowsCreate, name, kind),
         duplicate: (flow, name) => call(IPC.flowsDuplicate, flow, name),
         rename: (flowId, name) => call(IPC.flowsRename, flowId, name),
         remove: (id) => call(IPC.flowsRemove, id),
@@ -125,7 +125,7 @@ const api: Api = {
         toggleMaximize: () => call(IPC.windowToggleMaximize),
         close: () => call(IPC.windowClose),
         isMaximized: () => call(IPC.windowIsMaximized),
-        openFlow: (flowId, where) => call(IPC.windowOpenFlow, flowId, where),
+        openFlow: (flowId, where, focus) => call(IPC.windowOpenFlow, flowId, where, focus),
         openFlows: () => call(IPC.windowOpenFlows),
         showWelcome: () => call(IPC.windowShowWelcome),
         showSettings: () => call(IPC.windowShowSettings),
@@ -150,7 +150,8 @@ const api: Api = {
         engineStatus: (cb) => subscribe(IPC.evtEngineStatus, cb),
         windowMaximized: (cb) => subscribe(IPC.evtWindowMaximized, cb),
         windowMoved: (cb) => subscribe(IPC.evtWindowMoved, cb),
-        openFlow: (cb) => subscribe(IPC.evtOpenFlow, cb),
+        openFlow: (cb) =>
+            subscribe<{ flowId: string; focus?: RunFocus }>(IPC.evtOpenFlow, ({flowId, focus}) => cb(flowId, focus)),
         agentControl: (cb) => subscribe(IPC.evtAgentControl, cb),
         updateStatus: (cb) => subscribe(IPC.evtUpdateStatus, cb),
         workspaceChanged: (cb) => subscribe(IPC.evtWorkspaceChanged, cb),

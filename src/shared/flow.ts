@@ -2226,6 +2226,13 @@ export function emptyFlow(id: string, name: string): Flow {
     return {id, name, nodes: [], edges: [], updatedAt: new Date().toISOString()};
 }
 
+/** A new sub-flow: an Input wired to a Return called Done, for the steps to go between. */
+export function emptySubflow(id: string, name: string): Flow {
+    const input = makeNode('subflow.input', 'input-start', {x: 80, y: 200});
+    const done = makeNode('subflow.return', 'return-done', {x: 620, y: 200});
+    return connectNodes({...emptyFlow(id, name), nodes: [input, done]}, input.id, START_PORT, done.id);
+}
+
 // ── Reading a flow the app did not write ─────────────────────────────────
 
 const str = (value: unknown, fallback: string): string =>

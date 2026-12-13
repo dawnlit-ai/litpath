@@ -201,8 +201,9 @@ One flow can hold the whole of an inbox's work, but it grows: a Categorizer, the
 branches. A **sub-flow** takes one of those chains out into a flow of its own, which you open, edit and test on
 its own canvas, and which any number of flows can run.
 
-A sub-flow is a flow that starts at an **Input** rather than a trigger, and ends at one or more **Returns**. In
-the flow that runs it, a **Sub-flow** node names it:
+A sub-flow is a flow that starts at an **Input** rather than a trigger, and ends at one or more **Returns**.
+**＋ New sub-flow** in the start window makes one with an Input already wired to a Return called *Done*, for its
+steps to go between. In the flow that runs it, a **Sub-flow** node names it:
 
 ```
 Main:      Trigger → Categorizer ─ Pre-alert → [Sub-flow: Pre-alert] ─ Done ─────────→ Move email → Terminal
@@ -243,9 +244,20 @@ Sub-flow node that runs it up to date, in every flow. A sub-flow with a problem 
 that runs it, so a flow can't be watched while a sub-flow it runs has one. A run reads every sub-flow it may run as
 it starts, so one edited meanwhile doesn't change it halfway.
 
-A sub-flow is never watched itself: the start window marks it *sub-flow*, and its canvas has no *Start watching*.
-A flow can't have both a trigger and an Input. Deleting a sub-flow is refused while a flow runs it, saying which.
-Continuing a run picks up at a Sub-flow node, which runs its sub-flow again from its Input; not at a pass inside one.
+**Following a run into one.** Double-click a Sub-flow node, or right-click it and choose **Open sub-flow**, or use
+**Open** in its inspector, and the sub-flow opens on a canvas of its own. With a run selected that went through
+that node, the sub-flow's canvas shows that run: the nodes and wires it took in the sub-flow light up, and the one at
+work pulses while it runs. In the Runs panel, the *In Pre-alert ↗* above a Sub-flow node's nested passes does the
+same. A strip at the top of the sub-flow's canvas says which run it is showing, and through which Sub-flow node, with
+**Open Main** to go back to the flow it started in. A run that went through the sub-flow more than once, from two
+Sub-flow nodes, say, offers each pass through it there. Select another run in that window's Runs panel and the
+canvas follows it, when it went through the sub-flow.
+
+**Managing them.** The start window lists sub-flows after the flows, under *Sub-flows*, each saying what it takes,
+the Returns it ends at, and which flows run it; a flow's row says which sub-flows it runs. A sub-flow's canvas says
+in its top bar which flows run it. A sub-flow is never watched itself, and has no *Start watching*. A flow can't
+have both a trigger and an Input. Deleting a sub-flow is refused while a flow runs it, saying which. Continuing a run
+picks up at a Sub-flow node, which runs its sub-flow again from its Input; not at a pass inside one.
 
 ## Data on the wire
 

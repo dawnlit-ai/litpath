@@ -58,6 +58,18 @@ export interface SchemaSummary {
 export type OpenWhere = 'current' | 'new';
 
 /**
+ * A run a flow is opened to show. On a sub-flow's canvas, `seq` is the Sub-flow
+ * node's pass whose run of it is shown, for a run that ran it more than once.
+ */
+export interface RunFocus {
+    runId: string;
+    seq?: number;
+}
+
+/** What a new flow starts as: an empty canvas, or a sub-flow, with an Input wired to a Return. */
+export type FlowKind = 'flow' | 'subflow';
+
+/**
  * A folder holding flows and the skills and schemas they share:
  * `flows/<name>.json`, `skills/<name>/SKILL.md` and `schemas/<name>.json`. One is
  * open at a time, and its folder is where every one of its runs works.
@@ -210,7 +222,7 @@ export interface Api {
          */
         save(flow: Flow): Promise<SaveOutcome>;
         /** Make a flow in the workspace, in a file named after it. */
-        create(name: string): Promise<Flow>;
+        create(name: string, kind?: FlowKind): Promise<Flow>;
         /** Copy a flow — as it stands on screen, unsaved edits included — into a new one in the workspace. */
         duplicate(flow: Flow, name: string): Promise<Flow>;
         /** Rename the flow, leaving its graph as stored. Its own call so other windows are told. */
@@ -372,7 +384,7 @@ export interface Api {
          * Put this flow on the last-used canvas or a new one, or raise the window
          * already showing it. Closes the welcome window.
          */
-        openFlow(flowId: string, where?: OpenWhere): Promise<void>;
+        openFlow(flowId: string, where?: OpenWhere, focus?: RunFocus): Promise<void>;
         /** The flow on each canvas window, most recently used first. */
         openFlows(): Promise<string[]>;
         showWelcome(): Promise<void>;
@@ -416,8 +428,8 @@ export interface Api {
         windowMaximized(cb: (maximized: boolean) => void): () => void;
         /** The settings window was moved, maybe onto another screen. */
         windowMoved(cb: () => void): () => void;
-        /** The welcome window chose a flow, and this window is the one to show it. */
-        openFlow(cb: (flowId: string) => void): () => void;
+        /** A flow was opened on this window: another one, or the one it shows, on a run. */
+        openFlow(cb: (flowId: string, focus?: RunFocus) => void): () => void;
         agentControl(cb: (status: AgentControlStatus) => void): () => void;
         updateStatus(cb: (status: UpdateStatus) => void): () => void;
         /** An agent wrote to the workspace; what is on screen is now behind it. */

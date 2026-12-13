@@ -111,6 +111,8 @@ export interface Pass {
     subflow?: SubflowRan;
     /** A Sub-flow node's: the passes of the sub-flow it ran, in order. Their node ids are the sub-flow's. */
     children?: Pass[];
+    /** A Sub-flow node's: the edges of the sub-flow it took, in order. */
+    edgePath?: string[];
 }
 
 /** The flow a Sub-flow node's pass ran. */
@@ -124,6 +126,8 @@ export type PassUnderWay = Pick<Pass, 'seq' | 'nodeId' | 'nodeKind' | 'nodeName'
     live?: LiveText;
     /** A Sub-flow node's: the sub-flow's passes so far. */
     children?: Pass[];
+    /** A Sub-flow node's: the sub-flow's edges taken so far. */
+    edgePath?: string[];
     /** A Sub-flow node's: the sub-flow's pass under way. */
     current?: PassUnderWay;
 };
@@ -131,6 +135,32 @@ export type PassUnderWay = Pick<Pass, 'seq' | 'nodeId' | 'nodeKind' | 'nodeName'
 /** Every pass in `passes`, a Sub-flow node's before the sub-flow's it ran, in the order they ran. */
 export function everyPass(passes: readonly Pass[]): Pass[] {
     return passes.flatMap((pass) => [pass, ...everyPass(pass.children ?? [])]);
+}
+
+/** A Sub-flow node's pass in a run, and the Sub-flow nodes' passes it ran inside, outermost first. */
+export interface SubflowCall {
+    pass: Pass | PassUnderWay;
+    within: (Pass | PassUnderWay)[];
+}
+
+/** A pass's sub-flow passes, finished and the one under way, in the order they ran. */
+const innerPasses = (pass: Pass | PassUnderWay): (Pass | PassUnderWay)[] => [
+    ...(pass.children ?? []),
+    ...('status' in pass || !pass.current ? [] : [pass.current]),
+];
+
+/**
+ * Every pass in `run` that ran the flow `flowId` as a sub-flow, at any depth,
+ * finished or under way, in the order they started.
+ */
+export function subflowCalls(run: Pick<Run, 'passes' | 'current'>, flowId: string): SubflowCall[] {
+    const found: SubflowCall[] = [];
+    const visit = (pass: Pass | PassUnderWay, within: (Pass | PassUnderWay)[]): void => {
+        if (pass.subflow?.flowId === flowId) found.push({pass, within});
+        for (const inner of innerPasses(pass)) visit(inner, [...within, pass]);
+    };
+    for (const pass of [...run.passes, ...(run.current ? [run.current] : [])]) visit(pass, []);
+    return found;
 }
 
 export type RunStatus = 'running' | 'completed' | 'failed';

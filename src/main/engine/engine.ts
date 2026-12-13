@@ -56,6 +56,8 @@ interface Frame {
     passes: Pass[];
     /** The run's own flow, whose path the canvas draws. */
     top: boolean;
+    /** Where the edges it takes go: the run's, or the Sub-flow node's pass's. */
+    edges: string[];
     /** The Sub-flow nodes it is inside, as `<id>/` each, which tell its nodes apart in the app's records. */
     keyPrefix: string;
     depth: number;
@@ -291,6 +293,7 @@ export async function executeRun(request: RunRequest): Promise<Run> {
                 });
                 if (underWay.subflow) pass.subflow = underWay.subflow;
                 if (underWay.children) pass.children = underWay.children;
+                if (underWay.edgePath) pass.edgePath = underWay.edgePath;
                 if (outcome.provided) {
                     pass.provided = outcome.provided;
                     Object.assign(data, outcome.provided);
@@ -336,7 +339,7 @@ export async function executeRun(request: RunRequest): Promise<Run> {
                 return {how: 'unconnected', message: `Path ends at ${node.name}: "${label}" is not connected to anything.`};
             }
 
-            if (frame.top) run.edgePath.push(edge.id);
+            frame.edges.push(edge.id);
             current = frame.flow.nodes.find((n) => n.id === edge.target);
             if (!current) return {how: 'failed', message: `Edge ${edge.id} points at a node that no longer exists.`};
         }
@@ -379,13 +382,16 @@ export async function executeRun(request: RunRequest): Promise<Run> {
         }
 
         const children: Pass[] = [];
+        const edges: string[] = [];
         underWay.children = children;
+        underWay.edgePath = edges;
         const end = await walk({
             flow: sub,
             start: input,
             data: given,
             passes: children,
             top: false,
+            edges,
             keyPrefix: `${frame.keyPrefix}${node.id}/`,
             depth: frame.depth + 1,
             setCurrent: (pass) => {
@@ -422,6 +428,7 @@ export async function executeRun(request: RunRequest): Promise<Run> {
         data,
         passes: run.passes,
         top: true,
+        edges: run.edgePath,
         keyPrefix: '',
         depth: 0,
         setCurrent: (pass) => {
