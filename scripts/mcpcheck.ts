@@ -1578,6 +1578,7 @@ async function main(): Promise<void> {
         executeNode({
             runId: 'check-run',
             flowId: thanks,
+            nodeKey: node.id,
             node,
             schemas: {},
             email: answered,

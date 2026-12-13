@@ -107,12 +107,31 @@ export interface Pass {
      * Only the passes before the one a continued run picks up at.
      */
     carried?: boolean;
+    /** A Sub-flow node's: the flow it ran, as it was called when the run read it. */
+    subflow?: SubflowRan;
+    /** A Sub-flow node's: the passes of the sub-flow it ran, in order. Their node ids are the sub-flow's. */
+    children?: Pass[];
+}
+
+/** The flow a Sub-flow node's pass ran. */
+export interface SubflowRan {
+    flowId: string;
+    flowName: string;
 }
 
 /** The pass a run is in the middle of: the node it is at, and what it has done there so far. */
-export type PassUnderWay = Pick<Pass, 'seq' | 'nodeId' | 'nodeKind' | 'nodeName' | 'startedAt' | 'events'> & {
+export type PassUnderWay = Pick<Pass, 'seq' | 'nodeId' | 'nodeKind' | 'nodeName' | 'startedAt' | 'events' | 'subflow'> & {
     live?: LiveText;
+    /** A Sub-flow node's: the sub-flow's passes so far. */
+    children?: Pass[];
+    /** A Sub-flow node's: the sub-flow's pass under way. */
+    current?: PassUnderWay;
 };
+
+/** Every pass in `passes`, a Sub-flow node's before the sub-flow's it ran, in the order they ran. */
+export function everyPass(passes: readonly Pass[]): Pass[] {
+    return passes.flatMap((pass) => [pass, ...everyPass(pass.children ?? [])]);
+}
 
 export type RunStatus = 'running' | 'completed' | 'failed';
 

@@ -10,7 +10,7 @@ import {
     type WorkspaceChange,
     type WorkspaceInfo,
 } from '@shared/ipc';
-import { type Flow, type JsonSchema, type MailScope, triggerConfig } from '@shared/flow';
+import { type Flow, isSubflow, type JsonSchema, type MailScope, triggerConfig } from '@shared/flow';
 import type { EmailEnvelope, Run } from '@shared/trace';
 import type { AboutInfo, AgentId, Settings, WorkspaceMcpFile } from '@shared/settings';
 import { errorMessage } from '@shared/util';
@@ -175,7 +175,7 @@ function switchWorkspace(path: string | null, open: () => WorkspaceInfo): Worksp
 function handleCanvasSave(): void {
     const known = new Set<number>();
     const save = readable((writer: string, flow: Flow) => flowStore.saveFlowFrom(writer, flow));
-    ipcMain.handle(IPC.flowsSave, (event, flow: Flow) => {
+    ipcMain.handle(IPC.flowsSave, async (event, flow: Flow) => {
         const {id} = event.sender;
         if (!known.has(id)) {
             known.add(id);
@@ -184,7 +184,13 @@ function handleCanvasSave(): void {
                 flowStore.forgetWriter(String(id));
             });
         }
-        return save(String(id), flow);
+        const outcome = await save(String(id), flow);
+        // A sub-flow's save may have brought the flows that run it up to date, and
+        // changes what they are checked against: their canvases re-read.
+        if ('saved' in outcome && outcome.saved && isSubflow(outcome.saved)) {
+            broadcast(IPC.evtWorkspaceChanged, {flows: true}, event.sender);
+        }
+        return outcome;
     });
 }
 
@@ -299,6 +305,8 @@ export function registerIpc(): void {
     handleFlowWrite(IPC.flowsDuplicate, (source: Flow, name: string) => flowStore.duplicateFlow(source, name));
     handleFlowWrite(IPC.flowsRename, (id: string, name: string) => flowStore.renameFlow(id, name));
     handleFlowWrite(IPC.flowsRemove, (id: string) => {
+        // First, so a flow refused for being run by others is not taken off the watch list either.
+        flowStore.assertNotCalled(id);
         getWatcher().clearForRemoval(id);
         flowStore.removeFlow(id);
     });

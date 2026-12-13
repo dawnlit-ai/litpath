@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
     checkSlots,
+    syncCalls,
     connectNodes,
     type Flow,
     type FlowNode,
@@ -188,6 +189,27 @@ rather than a fan-out. The nine node kinds:
                     its \`disposition\`. It does nothing to the email: a
                     step that files it or saves its attachments does so
                     with its own tools.
+- subflow         — runs a sub-flow on the email, inside this run, and goes
+                    on by the port of the Return it ends at. \`flow\` is
+                    the sub-flow's id. \`inputs\` ([{name, from}]) fill each
+                    of the sub-flow's inputs from a slot here holding the
+                    same schema; the email always goes in. What the Return
+                    hands back fills \`output\` as fields, read as
+                    "prealert.shipment.bl_no". \`outcomes\` mirror the
+                    sub-flow's Returns, and the app brings them up to date
+                    whenever the sub-flow is saved: leave them as get_flow
+                    gives them. Ports: "return:<returnNodeId>" for each
+                    Return, and "error" when the sub-flow gets nowhere. A
+                    terminal in the sub-flow ends the whole run.
+- subflow.input   — makes its flow a sub-flow, run by subflow nodes in other
+                    flows rather than started by a trigger: such a flow has
+                    one, and no trigger, and cannot be watched. \`inputs\`
+                    ([{name, schema, description}]) are what it takes
+                    besides the email, each a slot its nodes read, with a
+                    workspace schema. Port: "out".
+- subflow.return  — ends a sub-flow. Its name is the port the subflow node
+                    running it leaves by, so name it for the outcome;
+                    \`slots\` lists what it hands back. No ports.
 
 A later node reads a slot by listing it in \`inputs\` (a processor or an
 extractor) or in \`drafts\` (a send, where each slot must be a create-email's
@@ -277,7 +299,8 @@ function describeNode(flow: Flow, node: FlowNode) {
 }
 
 const describeFlow = (flow: Flow) => {
-    const {available, issues} = checkSlots(flow, schemaStore.workspaceSchemas());
+    // With every flow, so a subflow node is checked against the sub-flow it runs.
+    const {available, issues} = checkSlots(flow, schemaStore.workspaceSchemas(), flowStore.listFlows());
     return {
         id: flow.id,
         name: flow.name,
@@ -359,7 +382,13 @@ const describeQueued = (queued: QueuedRun) => ({
 function editFlow(host: AgentHost, flowId: string, edit: (flow: Flow) => Flow) {
     const before = requireFlow(flowId);
     const edited = edit(before);
-    const flow = flowStore.saveFlow(parseFlow(edited, before.id, before.name));
+    const parsed = parseFlow(edited, before.id, before.name);
+    // A subflow node takes its ports from the sub-flow it runs. Read again with
+    // them in place, so a wire the same edit draws from one of them is kept.
+    const synced = syncCalls(parsed, flowStore.listFlows(), schemaStore.workspaceSchemas());
+    const flow = flowStore.saveFlow(
+        synced === parsed ? parsed : parseFlow({...edited, nodes: synced.nodes}, before.id, before.name),
+    );
     host.changed({flows: true});
     return {flow, droppedEdges: edited.edges.length - flow.edges.length};
 }
@@ -481,6 +510,7 @@ export function registerAgentTools(server: McpServer, host: AgentHost): void {
         ({flowId}) => {
             const flow = requireFlow(flowId);
             const {file} = flowStore.entryFor(flow);
+            flowStore.assertNotCalled(flow.id);
             const cancelled = host.watcher().clearForRemoval(flow.id);
             flowStore.removeFlow(flow.id);
             host.changed({flows: true});

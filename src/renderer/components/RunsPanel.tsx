@@ -206,6 +206,11 @@ function PassCard({pass, onMenu}: {
     const live = done ? undefined : pass.live;
     const carried = done && pass.carried === true;
     const [open, setOpen] = useState(!done);
+    /** A Sub-flow node's: the sub-flow's passes, and the one under way in it. */
+    const inner: (Pass | PassUnderWay)[] = [
+        ...(pass.children ?? []),
+        ...('status' in pass || !pass.current ? [] : [pass.current]),
+    ];
     return (
         <div className={`pass${done ? '' : ' under-way'}${carried ? ' carried' : ''}`}>
             <div
@@ -251,6 +256,15 @@ function PassCard({pass, onMenu}: {
                 </span>
             </div>
             <div className="pass-summary">{done ? pass.summary : activity(pass)}</div>
+            {inner.length > 0 && (
+                <div className="pass-children">
+                    {pass.subflow && <div className="pass-children-title">In {pass.subflow.flowName}</div>}
+                    {/* A sub-flow's passes are not continued from on their own: the run picks up at the Sub-flow node. */}
+                    {inner.map((child) => (
+                        <PassCard key={child.seq} pass={child}/>
+                    ))}
+                </div>
+            )}
             {open && (
                 <div className="pass-events">
                     {pass.events.length === 0 && !live && (

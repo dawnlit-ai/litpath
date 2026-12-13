@@ -15,6 +15,9 @@ export type NodeKind =
     | 'create-email'
     | 'send'
     | 'move-email'
+    | 'subflow'
+    | 'subflow.input'
+    | 'subflow.return'
     | 'terminal';
 
 export type Disposition = 'done' | 'needs-review' | 'ignored' | 'failed';
@@ -29,6 +32,9 @@ export const NODE_KINDS: NodeKind[] = [
     'create-email',
     'send',
     'move-email',
+    'subflow',
+    'subflow.input',
+    'subflow.return',
     'terminal',
 ];
 export const DISPOSITIONS: Disposition[] = ['done', 'needs-review', 'ignored', 'failed'];
@@ -353,6 +359,66 @@ export interface TerminalConfig {
     disposition: Disposition;
 }
 
+// ── Sub-flows ────────────────────────────────────────────────────────────
+// A flow that starts at an Input rather than a trigger is a sub-flow: another
+// flow runs it, inside its own run, through a Sub-flow node. It sees the email
+// and the slots its Input takes, and hands back only what the Return it ends at
+// names; the Sub-flow node leaves by the port of that Return.
+
+/** One slot a sub-flow takes besides the email, as its Input lists it. */
+export interface SubflowInputSlot {
+    /** The slot the sub-flow's nodes read it by. */
+    name: string;
+    /** The workspace schema it holds, named as an Extractor's is. Empty until one is picked. */
+    schema: JsonSchema;
+    description: string;
+}
+
+/** Starts a sub-flow: what it takes from the flow that runs it, besides the email. */
+export interface InputConfig {
+    inputs: SubflowInputSlot[];
+}
+
+/** Ends a sub-flow. Its node's name is the port the Sub-flow node leaves by in the flow that ran it. */
+export interface ReturnConfig {
+    /** Slots filled in the sub-flow that it hands back. */
+    slots: string[];
+}
+
+/** Which slot of the running flow fills one of the sub-flow's inputs. */
+export interface InputMapping {
+    /** The input, as the sub-flow's Input names it. */
+    name: string;
+    /** A slot held where the Sub-flow node is. */
+    from: string;
+}
+
+/**
+ * One of a sub-flow's Returns, as the Sub-flow node running it last read it:
+ * the port it leaves by, and the slots that port hands back. Kept on the node, so
+ * its ports, and the wires from them, are the node's own and need no other flow
+ * to be read; the app brings it up to date whenever the sub-flow is saved.
+ */
+export interface SubflowOutcome {
+    /** The Return node's id in the sub-flow. */
+    id: string;
+    label: string;
+    slots: Slot[];
+    /** The sub-flow has no such Return any more, but a wire still leaves its port. */
+    missing?: true;
+}
+
+/** Runs a sub-flow on the email, and goes on by the port of the Return it ends at. */
+export interface SubflowConfig {
+    /** The sub-flow's id. Empty until one is picked. */
+    flow: string;
+    /** Each of its inputs, and the slot here that fills it. */
+    inputs: InputMapping[];
+    /** The slot the Return's slots come back in, as fields of it. Empty hands nothing back. */
+    output: string;
+    outcomes: SubflowOutcome[];
+}
+
 export type NodeConfig =
     | ({ kind: 'trigger.outlook' } & TriggerConfig)
     | ({ kind: 'categorizer' } & CategorizerConfig)
@@ -362,6 +428,9 @@ export type NodeConfig =
     | ({ kind: 'create-email' } & CreateEmailConfig)
     | ({ kind: 'send' } & SendConfig)
     | ({ kind: 'move-email' } & MoveEmailConfig)
+    | ({ kind: 'subflow' } & SubflowConfig)
+    | ({ kind: 'subflow.input' } & InputConfig)
+    | ({ kind: 'subflow.return' } & ReturnConfig)
     | ({ kind: 'terminal' } & TerminalConfig);
 
 export interface FlowNode {
@@ -418,6 +487,17 @@ export const HELD_PORT = 'held';
 /** A Move email's port when Outlook filed the email. */
 export const MOVED_PORT = 'moved';
 
+/** A Sub-flow node's port for the sub-flow's Return `returnId`. */
+const RETURN_PORT = 'return:';
+export const returnPort = (returnId: string): string => `${RETURN_PORT}${returnId}`;
+
+/** The Return a Sub-flow node's port stands for, or null for its Error port. */
+export const returnOf = (port: string): string | null =>
+    port.startsWith(RETURN_PORT) ? port.slice(RETURN_PORT.length) : null;
+
+/** An Input's one port. */
+export const START_PORT = 'out';
+
 export function outputPorts(node: FlowNode): Port[] {
     switch (node.config.kind) {
         case 'trigger.outlook':
@@ -465,13 +545,24 @@ export function outputPorts(node: FlowNode): Port[] {
                 {id: MOVED_PORT, label: 'Moved', tone: 'flow'},
                 {id: 'error', label: 'Error', tone: 'error'},
             ];
+        case 'subflow':
+            return [
+                ...node.config.outcomes.map(
+                    (o): Port => ({id: returnPort(o.id), label: o.label || o.id, tone: o.missing ? 'fallback' : 'match'}),
+                ),
+                {id: 'error', label: 'Error', tone: 'error'},
+            ];
+        case 'subflow.input':
+            return [{id: START_PORT, label: 'Start', tone: 'flow'}];
+        case 'subflow.return':
         case 'terminal':
             return [];
     }
 }
 
+/** Whether a wire can lead into a node of `kind`: everything but where a run starts. */
 export function hasInput(kind: NodeKind): boolean {
-    return kind !== 'trigger.outlook';
+    return kind !== 'trigger.outlook' && kind !== 'subflow.input';
 }
 
 // ── Data on the wire ─────────────────────────────────────────────────────
@@ -585,11 +676,47 @@ export function nodeSchema(node: FlowNode): JsonSchema | undefined {
     return undefined;
 }
 
-/** `node` with its schema put through `edit`, for the kinds that hold one. */
+/**
+ * Every schema a node names for itself: its result's, or each of an Input's
+ * inputs'. Not a Sub-flow node's, which only mirror what its sub-flow names.
+ */
+function namedSchemas(node: FlowNode): JsonSchema[] {
+    if (node.config.kind === 'subflow.input') return node.config.inputs.map((input) => input.schema);
+    const schema = nodeSchema(node);
+    return schema === undefined ? [] : [schema];
+}
+
+/**
+ * `node` with its schemas put through `edit`, for the kinds that hold any: a
+ * result's, an Input's inputs', and the slots a Sub-flow node's ports hand back.
+ */
 function editNodeSchema(node: FlowNode, edit: (schema: JsonSchema) => JsonSchema): FlowNode {
     const config = node.config;
-    if (config.kind !== 'extractor' && config.kind !== 'processor') return node;
-    return {...node, config: {...config, schema: edit(config.schema)}};
+    switch (config.kind) {
+        case 'extractor':
+        case 'processor':
+            return {...node, config: {...config, schema: edit(config.schema)}};
+        case 'subflow.input':
+            return {
+                ...node,
+                config: {...config, inputs: config.inputs.map((input) => ({...input, schema: edit(input.schema)}))},
+            };
+        case 'subflow':
+            return {
+                ...node,
+                config: {
+                    ...config,
+                    outcomes: config.outcomes.map((outcome) => ({
+                        ...outcome,
+                        slots: outcome.slots.map((slot) =>
+                            slot.type.kind === 'json' ? {...slot, type: {kind: 'json', schema: edit(slot.type.schema)}} : slot,
+                        ),
+                    })),
+                },
+            };
+        default:
+            return node;
+    }
 }
 
 /**
@@ -615,10 +742,7 @@ export function resolveNode(schemas: Schemas, node: FlowNode): FlowNode {
 
 /** The nodes of `flow` whose schema uses `name`, directly or through another named schema. */
 export function schemaUsers(flow: Flow, schemas: Schemas, name: string): FlowNode[] {
-    return flow.nodes.filter((node) => {
-        const schema = nodeSchema(node);
-        return schema !== undefined && usesSchema(schemas, schema, name);
-    });
+    return flow.nodes.filter((node) => namedSchemas(node).some((schema) => usesSchema(schemas, schema, name)));
 }
 
 /**
@@ -629,7 +753,11 @@ export function schemaUsers(flow: Flow, schemas: Schemas, name: string): FlowNod
 export function schemaHolders(flows: Flow[], schemas: Schemas, name: string): string[] {
     const nodes = flows.flatMap((flow) =>
         flow.nodes
-            .filter((node) => 'schema' in node.config && refName(node.config.schema) === name)
+            .filter((node) =>
+                'schema' in node.config
+                    ? refName(node.config.schema) === name
+                    : namedSchemas(node).some((schema) => refName(schema) === name),
+            )
             .map((node) => `“${flow.name}” (${node.name})`),
     );
     const holders = Object.entries(schemas)
@@ -730,9 +858,43 @@ export function provides(node: FlowNode, port: string): Slot[] {
             return node.config.output
                 ? [{name: node.config.output, type: {kind: 'json', schema: MOVE_EMAIL_SCHEMA}}]
                 : [];
+        case 'subflow.input':
+            return [EMAIL_SLOT, ...inputSlots(node.config)];
+        case 'subflow': {
+            // Only a Return hands anything back: the Error port means the sub-flow got nowhere.
+            const returned = returnOf(port);
+            const outcome = node.config.outcomes.find((o) => o.id === returned);
+            return outcome && node.config.output
+                ? [{name: node.config.output, type: {kind: 'json', schema: returnedSchema(outcome)}}]
+                : [];
+        }
         default:
             return [];
     }
+}
+
+/** The slots a sub-flow's Input puts into its run, beside the email: each one a slot can be called. */
+export function inputSlots(config: InputConfig): Slot[] {
+    return config.inputs
+        .filter((input) => SLOT_NAME.test(input.name) && input.name !== EMAIL_SLOT.name)
+        .map((input) => ({name: input.name, type: {kind: 'json', schema: input.schema}}));
+}
+
+/**
+ * The shape of what a Sub-flow node's port hands back: a field for each slot the
+ * Return names, holding that slot's own shape. One title for every Return, so
+ * two Returns handing back the same slots fill the same type, and still do where
+ * their ports' wires meet again.
+ */
+export function returnedSchema(outcome: Pick<SubflowOutcome, 'slots'>): JsonSchema {
+    return {
+        type: 'object',
+        title: 'Returned',
+        properties: Object.fromEntries(
+            outcome.slots.map((slot) => [slot.name, slot.type.kind === 'json' ? slot.type.schema : {}]),
+        ),
+        required: outcome.slots.map((slot) => slot.name),
+    };
 }
 
 /** Slots a node cannot run without. */
@@ -756,6 +918,13 @@ export function requires(node: FlowNode): string[] {
             return [EMAIL_SLOT.name, ...fieldSlots(moveEmailFields(node.config))];
         case 'categorizer':
             return [EMAIL_SLOT.name];
+        case 'subflow':
+            // The email goes in whatever it maps, as every sub-flow's Input hands it on.
+            return [EMAIL_SLOT.name, ...new Set(node.config.inputs.map((m) => m.from).filter(Boolean))];
+        case 'subflow.return':
+            // Handed back, so filled on every path to it.
+            return node.config.slots;
+        case 'subflow.input':
         case 'terminal':
             return [];
     }
@@ -1345,6 +1514,9 @@ export interface SlotCheck {
 const typeKey = (type: SlotType): string =>
     type.kind === 'json' ? `json:${JSON.stringify(type.schema)}` : type.kind;
 
+/** Whether two slots hold the same type: the same named schema, or the same shape of the app's own. */
+export const sameSlotType = (a: SlotType, b: SlotType): boolean => typeKey(a) === typeKey(b);
+
 /** The slots both sides hold with the same type. */
 function intersect(a: Available, b: Available): Available {
     const out: Available = new Map();
@@ -1362,13 +1534,22 @@ function intersect(a: Available, b: Available): Available {
  * shrinks them, which is what lets a flow that loops settle. `schemas` are the
  * workspace's, which a node's schema may name.
  */
-export function checkSlots(flow: Flow, schemas: Schemas): SlotCheck {
+export function checkSlots(flow: Flow, schemas: Schemas, flows?: readonly Flow[]): SlotCheck {
+    return checkFlow(flow, schemas, flows, new Set([flow.id]));
+}
+
+/**
+ * `checkSlots`, with the flows a check of a sub-flow came through: each is
+ * checked once on the way down, so a loop of flows running each other is
+ * flagged rather than followed.
+ */
+function checkFlow(flow: Flow, schemas: Schemas, flows: readonly Flow[] | undefined, visiting: Set<string>): SlotCheck {
     const byId = new Map(flow.nodes.map((n) => [n.id, n]));
     const arriving = new Map<string, Available>();
     const queue: string[] = [];
-    for (const trigger of findTriggers(flow)) {
-        arriving.set(trigger.id, new Map());
-        queue.push(trigger.id);
+    for (const start of findStarts(flow)) {
+        arriving.set(start.id, new Map());
+        queue.push(start.id);
     }
 
     while (queue.length > 0) {
@@ -1390,10 +1571,18 @@ export function checkSlots(flow: Flow, schemas: Schemas): SlotCheck {
         }
     }
 
-    const issues: FlowIssue[] = [];
+    const issues: FlowIssue[] = startIssues(flow);
     for (const node of flow.nodes) {
         const held = arriving.get(node.id);
         if (!held) continue;
+        if (node.config.kind === 'subflow.input') {
+            for (const message of inputIssues(node, node.config, schemas)) {
+                issues.push({nodeId: node.id, severity: 'error', message});
+            }
+        }
+        if (node.config.kind === 'subflow') {
+            issues.push(...callIssues(flow, node, node.config, held, schemas, flows, visiting));
+        }
         if (node.kind === 'processor' && requires(node).length === 0) {
             issues.push({
                 nodeId: node.id,
@@ -1454,7 +1643,7 @@ export function checkSlots(flow: Flow, schemas: Schemas): SlotCheck {
                 message: `${node.name} reads "${name}", but not every path here fills it.`,
             });
         }
-        if (node.kind === 'trigger.outlook') continue;
+        if (!hasInput(node.kind)) continue;
         const overwritten = new Set(
             outputPorts(node).flatMap((port) => provides(node, port.id).map((slot) => slot.name)),
         );
@@ -1468,6 +1657,270 @@ export function checkSlots(flow: Flow, schemas: Schemas): SlotCheck {
         }
     }
     return {available: arriving, issues};
+}
+
+// ── Sub-flows across the workspace ───────────────────────────────────────
+
+/** A flow's Input: there when it is a sub-flow. */
+export const findInput = (flow: Flow): FlowNode | undefined => flow.nodes.find((n) => n.kind === 'subflow.input');
+
+/** Whether the flow is run by other flows, through its Input, rather than started by a trigger. */
+export const isSubflow = (flow: Flow): boolean => findInput(flow) !== undefined;
+
+/** Where a run of the flow can start: each trigger, and its Input. */
+export function findStarts(flow: Flow): FlowNode[] {
+    return flow.nodes.filter((n) => n.kind === 'trigger.outlook' || n.kind === 'subflow.input');
+}
+
+/** The Sub-flow nodes in `flows` that run the flow `id`, each with the flow it is in. */
+export function callersOf(flows: readonly Flow[], id: string): { flow: Flow; node: FlowNode }[] {
+    return flows.flatMap((flow) =>
+        flow.nodes
+            .filter((node) => node.config.kind === 'subflow' && node.config.flow === id)
+            .map((node) => ({flow, node})),
+    );
+}
+
+/**
+ * The flows a run of `from` goes through, one Sub-flow node after another, to
+ * come to `to`: `from` first and `to` last. Null when it never comes to it.
+ */
+export function callPath(flows: readonly Flow[], from: string, to: string): Flow[] | null {
+    const byId = new Map(flows.map((f) => [f.id, f]));
+    const seen = new Set<string>();
+    const walk = (id: string): Flow[] | null => {
+        const flow = byId.get(id);
+        if (!flow || seen.has(id)) return null;
+        seen.add(id);
+        for (const node of flow.nodes) {
+            if (node.config.kind !== 'subflow' || !node.config.flow) continue;
+            const target = byId.get(node.config.flow);
+            if (node.config.flow === to && target) return [flow, target];
+            const rest = walk(node.config.flow);
+            if (rest) return [flow, ...rest];
+        }
+        return null;
+    };
+    return walk(from);
+}
+
+/**
+ * The outcomes a Sub-flow node running `sub` lists: one for each of its
+ * Returns, in the order the flow keeps them, with the slots it hands back as
+ * they reach it. A slot not filled on every path to it is left out here, and
+ * flagged in the sub-flow.
+ */
+export function subflowOutcomes(sub: Flow, schemas: Schemas): SubflowOutcome[] {
+    const {available} = checkSlots(sub, schemas);
+    return sub.nodes.flatMap((node): SubflowOutcome[] => {
+        if (node.config.kind !== 'subflow.return') return [];
+        const held = available.get(node.id) ?? new Map<string, SlotType>();
+        const slots = node.config.slots.flatMap((name): Slot[] => {
+            const type = held.get(name);
+            return type?.kind === 'json' ? [{name, type}] : [];
+        });
+        return [{id: node.id, label: node.name, slots}];
+    });
+}
+
+/** Whether a Sub-flow node's outcomes say what `live` says, those marked missing aside. */
+const sameOutcomes = (outcomes: SubflowOutcome[], live: SubflowOutcome[]): boolean =>
+    JSON.stringify(outcomes.filter((o) => !o.missing)) === JSON.stringify(live);
+
+/**
+ * A Sub-flow node's outcomes once it has read `live`, its sub-flow's as they are
+ * now. A Return that is gone but whose port still has a wire stays, marked
+ * missing, so the wire is not lost without anyone seeing it go.
+ */
+export function refreshOutcomes(flow: Flow, node: FlowNode, live: SubflowOutcome[]): SubflowOutcome[] {
+    if (node.config.kind !== 'subflow') return [];
+    const wired = new Set(flow.edges.filter((e) => e.source === node.id).map((e) => e.sourceHandle));
+    const gone = node.config.outcomes
+        .filter((o) => !live.some((l) => l.id === o.id) && wired.has(returnPort(o.id)))
+        .map((o): SubflowOutcome => ({...o, missing: true}));
+    return [...live, ...gone];
+}
+
+/**
+ * `flow` with each Sub-flow node's outcomes brought up to date with its
+ * sub-flow, as `flows` hold it now. The same object when none needed it, or
+ * when the sub-flow a node runs is not among `flows`.
+ */
+export function syncCalls(flow: Flow, flows: readonly Flow[], schemas: Schemas): Flow {
+    let changed = false;
+    const nodes = flow.nodes.map((node) => {
+        if (node.config.kind !== 'subflow' || !node.config.flow) return node;
+        const id = node.config.flow;
+        const sub = flows.find((f) => f.id === id);
+        if (!sub || !isSubflow(sub)) return node;
+        const outcomes = refreshOutcomes(flow, node, subflowOutcomes(sub, schemas));
+        if (JSON.stringify(outcomes) === JSON.stringify(node.config.outcomes)) return node;
+        changed = true;
+        return {...node, config: {...node.config, outcomes}};
+    });
+    return changed ? {...flow, nodes} : flow;
+}
+
+/** What is wrong with where the flow starts and ends, whether or not a run reaches the nodes. */
+function startIssues(flow: Flow): FlowIssue[] {
+    const issues: FlowIssue[] = [];
+    const inputs = flow.nodes.filter((n) => n.kind === 'subflow.input');
+    const returns = flow.nodes.filter((n) => n.kind === 'subflow.return');
+    for (const extra of inputs.slice(1)) {
+        issues.push({
+            nodeId: extra.id,
+            severity: 'error',
+            message: `A sub-flow starts at one Input, and this flow has ${inputs.length}: remove ${extra.name}.`,
+        });
+    }
+    const [input] = inputs;
+    if (input && findTriggers(flow).length > 0) {
+        issues.push({
+            nodeId: input.id,
+            severity: 'error',
+            message:
+                'This flow has a trigger and an Input. A flow is started by its triggers, or run by other flows through its Input, not both.',
+        });
+    }
+    if (!input) {
+        for (const node of returns) {
+            issues.push({
+                nodeId: node.id,
+                severity: 'error',
+                message: `${node.name} hands back to the flow that runs this one, but no flow can run it: give it an Input to start at.`,
+            });
+        }
+    }
+    const labels = new Map<string, number>();
+    for (const node of returns) labels.set(node.name, (labels.get(node.name) ?? 0) + 1);
+    for (const node of returns) {
+        if ((labels.get(node.name) ?? 0) < 2) continue;
+        issues.push({
+            nodeId: node.id,
+            severity: 'warning',
+            message: `Two Returns are called ${node.name}, so the flows that run this one see two ports by one name.`,
+        });
+    }
+    return issues;
+}
+
+/** What is wrong with an Input's list of what it takes, said as sentences. */
+function inputIssues(node: FlowNode, config: InputConfig, schemas: Schemas): string[] {
+    const issues: string[] = [];
+    const seen = new Set<string>();
+    for (const [i, input] of config.inputs.entries()) {
+        const called = input.name || `input ${i + 1}`;
+        if (input.name === EMAIL_SLOT.name) {
+            issues.push(`${node.name} takes the email already: call input ${i + 1} something else.`);
+        } else if (!SLOT_NAME.test(input.name)) {
+            issues.push(
+                `${node.name}'s ${called} needs a name a slot can have: letters, digits and _, not starting with a digit.`,
+            );
+        } else if (seen.has(input.name)) {
+            issues.push(`${node.name} takes ${input.name} twice.`);
+        }
+        seen.add(input.name);
+        if (refName(input.schema) === null) {
+            issues.push(`${node.name}'s ${called} has no schema yet: pick one of the workspace's.`);
+            continue;
+        }
+        const problem = schemaProblem(schemas, input.schema);
+        if (problem) issues.push(`${node.name}'s ${called} has a schema that cannot be used: ${problem}.`);
+    }
+    return issues;
+}
+
+/**
+ * What is wrong with a Sub-flow node, given the slots that reach it. Without
+ * `flows`, only what the node says on its own; with them, also the sub-flow it
+ * runs: that it is one, takes what the node gives it, returns what the node's
+ * ports say, runs no flow that runs this one, and has no problem of its own.
+ */
+function callIssues(
+    flow: Flow,
+    node: FlowNode,
+    config: SubflowConfig,
+    held: Available,
+    schemas: Schemas,
+    flows: readonly Flow[] | undefined,
+    visiting: Set<string>,
+): FlowIssue[] {
+    const issues: FlowIssue[] = [];
+    const error = (message: string): FlowIssue[] => {
+        issues.push({nodeId: node.id, severity: 'error', message});
+        return issues;
+    };
+    const warn = (message: string): void => {
+        issues.push({nodeId: node.id, severity: 'warning', message});
+    };
+    if (!config.flow) return error(`${node.name} runs no sub-flow yet: pick the flow it runs.`);
+    const wired = new Set(flow.edges.filter((e) => e.source === node.id).map((e) => e.sourceHandle));
+    for (const outcome of config.outcomes) {
+        if (!outcome.missing || !wired.has(returnPort(outcome.id))) continue;
+        warn(`${node.name}'s sub-flow no longer has the Return ${outcome.label}, so the wire from that port is never taken.`);
+    }
+    if (!config.output && config.outcomes.some((o) => !o.missing && o.slots.length > 0)) {
+        warn(`${node.name} has no output slot, so what its sub-flow hands back is dropped.`);
+    }
+    if (!flows) return issues;
+
+    const sub = flows.find((f) => f.id === config.flow);
+    if (!sub) return error(`${node.name} runs a flow that is no longer in the workspace.`);
+    const input = findInput(sub);
+    if (!input || input.config.kind !== 'subflow.input') {
+        return error(`${node.name} runs “${sub.name}”, which has no Input, so no flow can run it.`);
+    }
+    if (sub.id === flow.id) return error(`${node.name} runs the flow it is in.`);
+    const back = callPath(flows, sub.id, flow.id);
+    if (back) {
+        return error(
+            `${node.name} runs “${sub.name}”, which comes back to this flow: ${[flow, ...back].map((f) => f.name).join(' → ')}.`,
+        );
+    }
+
+    const takes = inputSlots(input.config);
+    for (const slot of takes) {
+        const from = config.inputs.find((m) => m.name === slot.name)?.from;
+        if (!from) {
+            error(`${node.name} gives “${sub.name}” nothing for ${slot.name}: pick the slot here that fills it.`);
+            continue;
+        }
+        const type = held.get(from);
+        // A slot not filled on every path is flagged as a read, once, by checkSlots.
+        if (type && typeKey(type) !== typeKey(slot.type)) {
+            const holds = type.kind === 'email' ? 'the email' : `a ${slotTypeLabel(type)}`;
+            error(`${node.name} fills ${slot.name}, a ${slotTypeLabel(slot.type)}, from ${from}, which holds ${holds}.`);
+        }
+    }
+    for (const mapping of config.inputs) {
+        if (takes.some((slot) => slot.name === mapping.name)) continue;
+        error(`${node.name} still fills ${mapping.name}, which “${sub.name}” no longer takes: remove it.`);
+    }
+    if (!sameOutcomes(config.outcomes, subflowOutcomes(sub, schemas))) {
+        error(`“${sub.name}”’s Returns have changed since ${node.name} last read them: open this flow to bring it up to date.`);
+    }
+    if (!visiting.has(sub.id)) {
+        const own = checkFlow(sub, schemas, flows, new Set([...visiting, sub.id])).issues.filter(
+            (issue) => issue.severity === 'error',
+        );
+        if (own.length > 0) {
+            error(
+                `“${sub.name}” has ${own.length === 1 ? 'a problem' : `${own.length} problems`} of its own: open it to see ${own.length === 1 ? 'it' : 'them'}.`,
+            );
+        }
+    }
+    return issues;
+}
+
+/** A slot name made from a flow's name, for the slot a Sub-flow node hands back in: “Pre-alert” → `pre_alert`. */
+export function slotNameFor(text: string): string {
+    const name = text
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    if (!name || name === EMAIL_SLOT.name) return 'result';
+    return /^[0-9]/.test(name) ? `_${name}` : name;
 }
 
 // ── Defaults ─────────────────────────────────────────────────────────────
@@ -1615,6 +2068,13 @@ export function defaultConfig(kind: NodeKind, offered?: readonly OfferedModel[] 
             return {kind, drafts: [], sending: false, output: 'sent'};
         case 'move-email':
             return {kind, path: '', output: ''};
+        case 'subflow':
+            // The output slot is named after the sub-flow once one is picked.
+            return {kind, flow: '', inputs: [], output: '', outcomes: []};
+        case 'subflow.input':
+            return {kind, inputs: []};
+        case 'subflow.return':
+            return {kind, slots: []};
         case 'terminal':
             return {kind, disposition: 'done'};
     }
@@ -1638,6 +2098,13 @@ function defaultNodeName(kind: NodeKind): string {
             return 'Send';
         case 'move-email':
             return 'Move email';
+        case 'subflow':
+            return 'Sub-flow';
+        case 'subflow.input':
+            return 'Input';
+        case 'subflow.return':
+            // Its name is the port it returns by, so it reads as an outcome.
+            return 'Done';
         case 'terminal':
             return 'Done';
     }
@@ -1685,6 +2152,21 @@ export const NODE_KIND_META: Record<NodeKind, { label: string; blurb: string; to
         blurb: 'Files the email into a folder in its mailbox, creating the folder if it does not exist. Runs no model.',
         token: 'move-email',
     },
+    subflow: {
+        label: 'Sub-flow',
+        blurb: 'Runs another flow, one that starts at an Input, on this email, and goes on by the Return it ends at.',
+        token: 'subflow',
+    },
+    'subflow.input': {
+        label: 'Input',
+        blurb: 'Makes this flow a sub-flow: where it starts when another flow runs it, and what it takes besides the email.',
+        token: 'input',
+    },
+    'subflow.return': {
+        label: 'Return',
+        blurb: 'Ends a sub-flow and hands slots back. The flow that ran it goes on by the port named after this node.',
+        token: 'return',
+    },
     terminal: {
         label: 'Terminal',
         blurb: 'Ends the path and records how the email came out.',
@@ -1717,7 +2199,7 @@ export const shortId = (): string => Math.random().toString(36).slice(2, 8);
 
 /** A node id this flow doesn't hold yet, e.g. `processor-4f2ab1`. */
 export function mintNodeId(flow: Flow, kind: NodeKind): string {
-    const stem = kind.split('.')[0] ?? 'node';
+    const stem = NODE_KIND_META[kind].token;
     let id = `${stem}-${shortId()}`;
     while (flow.nodes.some((n) => n.id === id)) id = `${stem}-${shortId()}`;
     return id;
@@ -1959,6 +2441,57 @@ function parseConfig(kind: NodeKind, raw: unknown): NodeConfig {
                 // the Inbox, unless it said beside it. An agent's update_node may still send it.
                 path: typeof from.folder === 'string' ? legacyMovePath(from.folder, from.under) : str(from.path, base.path),
                 output: outputName(from.output, ''),
+            };
+        case 'subflow': {
+            const taken = new Set<string>();
+            return {
+                ...base,
+                flow: str(from.flow, base.flow).trim(),
+                inputs: (Array.isArray(from.inputs) ? from.inputs : [])
+                    .filter(isObject)
+                    .map((m): InputMapping => ({name: str(m.name, '').trim(), from: str(m.from, '').trim()})),
+                output: outputName(from.output, base.output),
+                // A Return's id names the port its edge leaves from, so no two may share one.
+                outcomes: (Array.isArray(from.outcomes) ? from.outcomes : []).filter(isObject).flatMap(
+                    (o): SubflowOutcome[] => {
+                        const id = str(o.id, '');
+                        if (!id || taken.has(id)) return [];
+                        taken.add(id);
+                        return [
+                            {
+                                id,
+                                label: str(o.label, ''),
+                                slots: (Array.isArray(o.slots) ? o.slots : []).filter(isObject).flatMap((slot): Slot[] => {
+                                    const name = str(slot.name, '');
+                                    const type = isObject(slot.type) ? slot.type : {};
+                                    if (!SLOT_NAME.test(name)) return [];
+                                    return [{name, type: {kind: 'json', schema: isObject(type.schema) ? type.schema : {}}}];
+                                }),
+                                ...(o.missing === true ? {missing: true as const} : {}),
+                            },
+                        ];
+                    },
+                ),
+            };
+        }
+        case 'subflow.input':
+            return {
+                ...base,
+                inputs: (Array.isArray(from.inputs) ? from.inputs : []).filter(isObject).map(
+                    (input): SubflowInputSlot => ({
+                        name: str(input.name, '').trim(),
+                        schema: schemaOf(input.schema),
+                        description: str(input.description, ''),
+                    }),
+                ),
+            };
+        case 'subflow.return':
+            return {
+                ...base,
+                // Each once, and never the email, which the flow that runs this one has already.
+                slots: [...new Set(strings(from.slots, base.slots).map((name) => name.trim()))].filter(
+                    (name) => SLOT_NAME.test(name) && name !== EMAIL_SLOT.name,
+                ),
             };
         case 'terminal':
             return {

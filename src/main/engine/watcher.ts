@@ -8,6 +8,7 @@ import {
     checkSlots,
     EMAIL_SLOT,
     findTriggers,
+    isSubflow,
     type Flow,
     type FlowNode,
     folderLabel,
@@ -169,6 +170,9 @@ export class Watcher {
             log.warn('watcher', `Not watching ${flow.name}: polling is switched off in Settings`);
             throw new Error('Polling is switched off in Settings.');
         }
+        if (isSubflow(flow)) {
+            throw new Error(`"${flow.name}" is a sub-flow: it starts at an Input, and the flows that run it run it.`);
+        }
         const triggers = triggersOf(flow);
         const polled = triggers.filter(namesMailbox);
         if (polled.length === 0) {
@@ -178,7 +182,10 @@ export class Watcher {
                     : `No trigger in "${flow.name}" names a mailbox yet.`,
             );
         }
-        const unfilled = checkSlots(flow, workspaceSchemas()).issues.filter((issue) => issue.severity === 'error');
+        // With every flow, so a sub-flow it runs is checked too.
+        const unfilled = checkSlots(flow, workspaceSchemas(), listFlows()).issues.filter(
+            (issue) => issue.severity === 'error',
+        );
         if (unfilled.length > 0) {
             throw new Error(`Not watching "${flow.name}": ${unfilled.map((issue) => issue.message).join(' ')}`);
         }

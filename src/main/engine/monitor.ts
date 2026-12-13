@@ -18,6 +18,7 @@ import type { AgentRunRequest } from '../agents';
 import { agents } from '../agentHost';
 import { log } from '../log';
 import { workspaceRoot } from '../paths';
+import { getFlow } from '../store/flowStore';
 import { workspaceSchemas } from '../store/schemaStore';
 import { getSettings } from '../store/settingsStore';
 import { getSkill } from '../store/skillStore';
@@ -197,7 +198,12 @@ function eventLines(event: TraceEvent): string[] {
     return [head, ...detail.split('\n').map((line) => `    ${line}`)];
 }
 
-function passLines(pass: Pass, flow: Flow): string[] {
+/**
+ * A pass, said for the monitor, and a Sub-flow node's sub-flow's passes after
+ * it, each marked with the sub-flow it ran in. `within` is the sub-flow `flow`
+ * is, when it is one.
+ */
+function passLines(pass: Pass, flow: Flow, within?: string): string[] {
     const node = flow.nodes.find((n) => n.id === pass.nodeId);
     const port = pass.outPort && node ? outputPorts(node).find((p) => p.id === pass.outPort) : undefined;
     const left = pass.outPort ? `left by "${port?.label ?? pass.outPort}" (${pass.outPort})` : 'ended the path here';
@@ -213,13 +219,26 @@ function passLines(pass: Pass, flow: Flow): string[] {
             ];
     return [
         '',
-        `Pass ${pass.seq} · "${pass.nodeName}" (${pass.nodeKind}, id ${pass.nodeId}) · ${pass.status} · ${left} · took ${seconds(pass.startedAt, pass.endedAt)}${pass.carried ? ' · carried over from the earlier run, not run again' : ''}`,
+        `Pass ${pass.seq} · "${pass.nodeName}" (${pass.nodeKind}, id ${pass.nodeId}${within ? `, in the sub-flow "${within}"` : ''}) · ${pass.status} · ${left} · took ${seconds(pass.startedAt, pass.endedAt)}${pass.carried ? ' · carried over from the earlier run, not run again' : ''}`,
         `Summary: ${pass.summary}`,
         ...(pass.error ? [`Error: ${pass.error}`] : []),
         ...Object.entries(pass.provided ?? {}).map(
             ([name, value]) => `Filled "${name}": ${truncate(JSON.stringify(value, null, 2), SLOT_CHARS)}`,
         ),
         ...(events.length > 0 ? ['Events:', ...shown] : []),
+        ...subflowLines(pass),
+    ];
+}
+
+/** A Sub-flow node's pass's sub-flow passes, read against the sub-flow as it is saved now. */
+function subflowLines(pass: Pass): string[] {
+    if (!pass.subflow || !pass.children || pass.children.length === 0) return [];
+    const {flowId, flowName} = pass.subflow;
+    const sub = getFlow(flowId) ?? {id: flowId, name: flowName, nodes: [], edges: [], updatedAt: ''};
+    return [
+        '',
+        `Pass ${pass.seq} ran the sub-flow "${flowName}" (flow id ${flowId}), whose passes follow. Its nodes are that flow's, not this one's: a finding about one belongs to the flow as a whole, naming the sub-flow and the node.`,
+        ...pass.children.flatMap((child) => passLines(child, sub, flowName)),
     ];
 }
 

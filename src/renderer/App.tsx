@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     checkSlots,
     findTriggers,
+    isSubflow,
+    syncCalls,
     type Flow,
     type FlowNode,
     NODE_KIND_META,
@@ -286,8 +288,25 @@ export function App({initialFlowId}: Props): JSX.Element {
         [schemaList],
     );
 
-    /** Which slots reach each node, and what falls short — redrawn with every edit. */
-    const slots = useMemo(() => (flow ? checkSlots(flow, schemas) : null), [flow, schemas]);
+    /**
+     * Which slots reach each node, and what falls short — redrawn with every edit.
+     * With the workspace's other flows, so a Sub-flow node is checked against the
+     * sub-flow it runs.
+     */
+    const slots = useMemo(() => (flow ? checkSlots(flow, schemas, [flow, ...others]) : null), [flow, schemas, others]);
+    /**
+     * Keeps each Sub-flow node's ports in step with its sub-flow as this window
+     * last read it: main does so whenever a sub-flow is saved, but not for a flow
+     * file changed outside the app, and a Return gone from the sub-flow keeps its
+     * port only while a wire leaves it.
+     */
+    useEffect(() => {
+        if (!flow) return;
+        const next = syncCalls(flow, [flow, ...others], schemas);
+        if (next !== flow) updateFlow(next);
+    }, [flow, others, schemas, updateFlow]);
+    /** Each other flow's name, for a Sub-flow node's card to say which it runs. */
+    const flowNames = useMemo(() => new Map(others.map((other) => [other.id, other.name])), [others]);
     /** Each slot's colour, shared by the canvas and the inspector. */
     const tokens = useMemo(() => dataTokens(flow?.nodes ?? []), [flow]);
 
@@ -548,13 +567,22 @@ export function App({initialFlowId}: Props): JSX.Element {
                         {status.lastError}
                     </span>
                 )}
-                <span className="status-pill">
-                    <span className={`dot ${watching ? 'live' : ''}`}/>
-                    {watching ? `Watching ${mailboxes} mailbox(es)` : 'Not watching'}
-                </span>
-                <button className={watching ? '' : 'primary'} onClick={() => void toggleWatching()}>
-                    {watching ? 'Stop' : 'Start watching'}
-                </button>
+                {isSubflow(flow) ? (
+                    <span className="status-pill"
+                          title="It starts at an Input: other flows run it through a Sub-flow node, and it is never watched itself">
+                        Sub-flow
+                    </span>
+                ) : (
+                    <>
+                        <span className="status-pill">
+                            <span className={`dot ${watching ? 'live' : ''}`}/>
+                            {watching ? `Watching ${mailboxes} mailbox(es)` : 'Not watching'}
+                        </span>
+                        <button className={watching ? '' : 'primary'} onClick={() => void toggleWatching()}>
+                            {watching ? 'Stop' : 'Start watching'}
+                        </button>
+                    </>
+                )}
 
                 <SettingsButton/>
                 <WindowControls/>
@@ -591,6 +619,7 @@ export function App({initialFlowId}: Props): JSX.Element {
                         highlight={highlight}
                         slots={slots}
                         tokens={tokens}
+                        flowNames={flowNames}
                         onChange={updateFlow}
                         onSelect={setSelectedNodeId}
                         onRunOutlookDrag={(nodeId, drag) =>
@@ -674,6 +703,7 @@ export function App({initialFlowId}: Props): JSX.Element {
                             onChange={updateNode}
                             shelf={shelf}
                             accounts={[...new Set(findTriggers(flow).map((n) => triggerConfig(n)?.account ?? '').filter(Boolean))]}
+                            flows={{flow, others, open: (id) => void window.api.window.openFlow(id, 'new')}}
                             onDelete={deleteNode}
                         />
                     </div>

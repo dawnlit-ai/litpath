@@ -14,7 +14,17 @@ import {
 } from '../paths';
 import { readJson, writeJson } from './jsonFile';
 import { findSchema, removeSchemaFile, renameSchemaFile, workspaceSchemas } from './schemaStore';
-import { editSchemas, emptyFlow, type Flow, parseFlow, repointSchema, schemaHolders } from '@shared/flow';
+import {
+    callersOf,
+    editSchemas,
+    emptyFlow,
+    type Flow,
+    isSubflow,
+    parseFlow,
+    repointSchema,
+    schemaHolders,
+    syncCalls,
+} from '@shared/flow';
 import { toFolderName } from '@shared/naming';
 import { isObject, together } from '@shared/util';
 import type { FlowEntry, SaveOutcome } from '@shared/ipc';
@@ -68,7 +78,50 @@ export function saveFlow(flow: Flow): Flow {
     const next: Flow = {...flow, updatedAt: new Date(stamp).toISOString()};
     flowsDir();
     writeFlowFile(flowFile(next.id), next);
+    syncCallers(next);
     return next;
+}
+
+// ── Sub-flows ────────────────────────────────────────────────────────────
+
+/** The sub-flows whose callers are being brought up to date now, so a loop of flows running each other ends. */
+let syncing: Set<string> | null = null;
+
+/**
+ * Bring each Sub-flow node that runs `sub` up to date with its Returns, saving
+ * each flow that changes. That flow may be a sub-flow too, whose own callers
+ * then follow in turn. A flow that is no sub-flow has no Returns to follow.
+ */
+function syncCallers(sub: Flow): void {
+    if (!isSubflow(sub)) return;
+    const outermost = syncing === null;
+    syncing ??= new Set();
+    if (syncing.has(sub.id)) return;
+    syncing.add(sub.id);
+    try {
+        const flows = listFlows();
+        const schemas = workspaceSchemas();
+        const callers = new Map(callersOf(flows, sub.id).map(({flow}) => [flow.id, flow]));
+        for (const caller of callers.values()) {
+            const next = syncCalls(caller, flows, schemas);
+            if (next !== caller) saveFlow(next);
+        }
+    } finally {
+        if (outermost) syncing = null;
+    }
+}
+
+/**
+ * Refuse to delete a flow another flow runs as a sub-flow: its Sub-flow nodes
+ * would run nothing. Says which do.
+ */
+export function assertNotCalled(id: string): void {
+    const flows = listFlows();
+    const callers = callersOf(flows, id).filter(({flow}) => flow.id !== id);
+    if (callers.length === 0) return;
+    const name = flows.find((f) => f.id === id)?.name ?? 'This flow';
+    const who = together(callers.map(({flow, node}) => `“${flow.name}” (${node.name})`));
+    throw new Error(`“${name}” is run as a sub-flow by ${who}. Have those run another flow, or delete them, first.`);
 }
 
 // ── Saving over someone else's write ─────────────────────────────────────
@@ -181,8 +234,12 @@ export function duplicateFlow(source: Flow, name: string): Flow {
     return createIn({...source, id: randomUUID(), name});
 }
 
-/** Deletes a flow's file, and its watermarks. The skills and schemas it used are the workspace's, and stay. */
+/**
+ * Deletes a flow's file, and its watermarks. The skills and schemas it used are
+ * the workspace's, and stay. Refused while another flow runs it as a sub-flow.
+ */
 export function removeFlow(id: string): void {
+    assertNotCalled(id);
     rmSync(flowFile(id), {force: true});
     forgetFlowHomes();
     // One per trigger, keyed `<flowId>:<nodeId>`.

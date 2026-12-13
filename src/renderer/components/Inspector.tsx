@@ -11,10 +11,15 @@ import {
     type EmailMode,
     type ExtractorConfig,
     FILES_ANYWHERE_LABEL,
+    findInput,
+    type Flow,
     type FlowIssue,
     type FlowNode,
     type FolderGrant,
     hasInput,
+    type InputConfig,
+    inputSlots,
+    isSubflow,
     type JsonSchema,
     type ModelChoice,
     type MoveEmailConfig,
@@ -28,18 +33,24 @@ import {
     type ProcessorConfig,
     provides,
     refName,
+    refreshOutcomes,
     RETIRED_TOOLS,
+    type ReturnConfig,
     routeLabel,
     ruleFields,
     schemaRef,
+    sameSlotType,
     type Schemas,
     type SendConfig,
     shortId,
     SLOT_NAME,
+    slotNameFor,
     slotTypeLabel,
     stepModels,
     type SwitchConfig,
     type SwitchRoute,
+    type SubflowConfig,
+    subflowOutcomes,
     type SwitchRule,
     takesJev,
     type TerminalConfig,
@@ -2190,6 +2201,248 @@ function TerminalFields({config, patch}: Edits<TerminalConfig>): JSX.Element {
     );
 }
 
+// ── Sub-flows ────────────────────────────────────────────────────────────
+
+/** The workspace's flows, as a Sub-flow node picks the one it runs. */
+export interface FlowShelf {
+    /** The flow on this canvas, as it is now. */
+    flow: Flow;
+    /** The workspace's other flows, as last read. */
+    others: Flow[];
+
+    /** Shows a flow on a canvas of its own. */
+    open(flowId: string): void;
+}
+
+/**
+ * What a sub-flow takes besides the email. A flow running it gives each from a
+ * slot of its own, of the same schema.
+ */
+function InputFields({config, patch, shelf}: Edits<InputConfig> & SchemaProps): JSX.Element {
+    const {inputs} = config;
+    // Bumped when a row goes, so no row keeps the half-typed name of the one that was there before it.
+    const [generation, setGeneration] = useState(0);
+    const edit = (index: number, change: Partial<InputConfig['inputs'][number]>): void =>
+        patch({inputs: inputs.map((input, j) => (j === index ? {...input, ...change} : input))});
+    const remove = (index: number): void => {
+        setGeneration(generation + 1);
+        patch({inputs: inputs.filter((_, j) => j !== index)});
+    };
+    const add = (): void => {
+        let n = inputs.length + 1;
+        while (inputs.some((input) => input.name === `input${n}`)) n++;
+        patch({inputs: [...inputs, {name: `input${n}`, schema: {}, description: ''}]});
+    };
+    return (
+        <Section
+            title="Takes"
+            summary={together(['the email', ...inputs.map((input) => input.name || '(unnamed)')])}
+            info="The email always comes in, with its attachments. Add what else it takes: a flow that runs this one gives each from a slot of its own holding the same schema, and the nodes here read it by the name given here."
+        >
+            {inputs.map((input, i) => (
+                <div key={`${generation}-${i}`} className="subflow-input">
+                    <div className="row">
+                        <SlotField value={input.name} onChange={(name) => edit(i, {name})}/>
+                        <span className="field-tools fixed">
+                            <button
+                                className="ghost icon remove"
+                                title={`Remove ${input.name || 'this input'}`}
+                                onClick={() => remove(i)}
+                            >
+                                ✕
+                            </button>
+                        </span>
+                    </div>
+                    <SchemaField
+                        schema={input.schema}
+                        output={input.name}
+                        patch={({schema}) => edit(i, {schema})}
+                        shelf={shelf}
+                    />
+                    <Field label="Description">
+                        <input
+                            value={input.description}
+                            placeholder="What it holds, for whoever wires up a flow that runs this one"
+                            onChange={(e) => edit(i, {description: e.target.value})}
+                        />
+                    </Field>
+                </div>
+            ))}
+            {inputs.length === 0 && <div className="hint block">Only the email, so far.</div>}
+            <button className="add" onClick={add}>
+                + Add input
+            </button>
+        </Section>
+    );
+}
+
+/** What a Return hands back to the flow that ran this one. */
+function ReturnFields({config, patch, available}: Edits<ReturnConfig> & {
+    available: Available | undefined;
+}): JSX.Element {
+    const offered = [...(available?.keys() ?? [])].filter((name) => name !== EMAIL_SLOT.name);
+    let hint: string | undefined;
+    if (!available) hint = 'Connect this node to the Input to see which data reaches it.';
+    else if (offered.length === 0) hint = 'Nothing filled on every path here yet, beside the email, which goes back anyway.';
+    return (
+        <Section
+            title="Hands back"
+            summary={config.slots.length === 0 ? 'nothing' : together(config.slots)}
+            info="The flow that ran this one goes on by a port named after this node, so name it for the outcome: Done, Needs review. The slots ticked here come back as fields of the Sub-flow node's output slot. Only slots every path here fills are offered."
+        >
+            <SlotTicks offered={offered} ticked={config.slots} available={available}
+                       onChange={(slots) => patch({slots})}/>
+            {hint && <div className="hint block">{hint}</div>}
+        </Section>
+    );
+}
+
+/**
+ * The sub-flow a Sub-flow node runs, the slot here that fills each of its
+ * inputs, the slot what it hands back comes back in, and its Returns, which are
+ * the node's ports.
+ */
+function SubflowFields({node, config, patch, available, flows, schemas}: Edits<SubflowConfig> & {
+    node: FlowNode;
+    available: Available | undefined;
+    flows: FlowShelf;
+    schemas: Schemas;
+}): JSX.Element {
+    const offered = flows.others.filter(isSubflow).toSorted((a, b) => a.name.localeCompare(b.name));
+    const sub = flows.others.find((f) => f.id === config.flow);
+    const input = sub && findInput(sub);
+    const takes = input?.config.kind === 'subflow.input' ? inputSlots(input.config) : [];
+    const held = [...(available ?? new Map())].filter(([name]) => name !== EMAIL_SLOT.name);
+
+    const pick = (id: string): void => {
+        const next = flows.others.find((f) => f.id === id);
+        if (!next) return;
+        const start = findInput(next);
+        const slots = start?.config.kind === 'subflow.input' ? inputSlots(start.config) : [];
+        patch({
+            flow: id,
+            outcomes: refreshOutcomes(flows.flow, node, subflowOutcomes(next, schemas)),
+            // A slot here of the same schema fills an input, when it is the only one that could.
+            inputs: slots.map((slot) => {
+                const fits = held.filter(([, type]) => sameSlotType(type, slot.type));
+                return {name: slot.name, from: fits.length === 1 ? (fits[0]?.[0] ?? '') : ''};
+            }),
+            output: config.output || slotNameFor(next.name),
+        });
+    };
+    const map = (name: string, from: string): void => {
+        const others = config.inputs.filter((m) => m.name !== name);
+        patch({inputs: [...others, {name, from}]});
+    };
+
+    return (
+        <>
+            <Section
+                title="Runs"
+                summary={sub?.name ?? (config.flow ? 'a flow no longer here' : 'nothing yet')}
+                info="A sub-flow is a flow that starts at an Input. It runs inside this run, on the same email and its attachments, sees only what this node gives it, and hands back what the Return it ends at names. A Terminal in it ends the whole run."
+            >
+                <div className="row">
+                    <select aria-label="Sub-flow" value={sub ? sub.id : ''} onChange={(e) => pick(e.target.value)}>
+                        {!sub && (
+                            <option value="" disabled>
+                                {config.flow ? 'A flow no longer in the workspace' : 'Pick a sub-flow…'}
+                            </option>
+                        )}
+                        {offered.map((f) => (
+                            <option key={f.id} value={f.id}>
+                                {f.name}
+                            </option>
+                        ))}
+                    </select>
+                    {sub && (
+                        <button className="fixed" onClick={() => flows.open(sub.id)}
+                                title={`Open ${sub.name} on a canvas of its own`}>
+                            Open
+                        </button>
+                    )}
+                </div>
+                {offered.length === 0 && (
+                    <div className="hint block">
+                        No flow here is a sub-flow yet. Make one: a new flow that starts at an Input and ends at Returns.
+                    </div>
+                )}
+            </Section>
+
+            {sub && (
+                <Section
+                    title="Gives it"
+                    summary={together(['the email', ...takes.map((slot) => slot.name)])}
+                    info="The email always goes in. Each of its inputs is filled from a slot here that holds the same schema."
+                >
+                    {takes.length === 0 && <div className="hint block">Only the email.</div>}
+                    {takes.map((slot) => {
+                        const from = config.inputs.find((m) => m.name === slot.name)?.from ?? '';
+                        const fits = held.filter(([, type]) => sameSlotType(type, slot.type)).map(([name]) => name);
+                        return (
+                            <Field key={slot.name} label={`${slot.name} · ${slotTypeLabel(slot.type)}`}>
+                                <select value={from} onChange={(e) => map(slot.name, e.target.value)}>
+                                    <option value="">
+                                        {fits.length > 0 ? 'Pick a slot…' : `No ${slotTypeLabel(slot.type)} reaches here`}
+                                    </option>
+                                    {from && !fits.includes(from) && <option value={from}>{from} (does not fit)</option>}
+                                    {fits.map((name) => (
+                                        <option key={name} value={name}>
+                                            {name}
+                                        </option>
+                                    ))}
+                                </select>
+                            </Field>
+                        );
+                    })}
+                    {config.inputs
+                        .filter((m) => !takes.some((slot) => slot.name === m.name))
+                        .map((m) => (
+                            <div key={m.name} className="row">
+                                <span className="hint">
+                                    {m.name}, which {sub.name} no longer takes, from {m.from || 'nothing'}
+                                </span>
+                                <button
+                                    className="ghost icon remove fixed"
+                                    title={`Stop giving ${m.name}`}
+                                    onClick={() => patch({inputs: config.inputs.filter((other) => other !== m)})}
+                                >
+                                    ✕
+                                </button>
+                            </div>
+                        ))}
+                </Section>
+            )}
+
+            <SlotSection
+                value={config.output}
+                optional
+                onChange={(output) => patch({output})}
+                info={`Later nodes read what the sub-flow hands back by this slot's name: a field for each slot its Return names, such as ${config.output || 'pre_alert'}.shipment.bl_no. Leave it blank to take nothing back.`}
+            />
+
+            <Section
+                title="Returns"
+                summary={config.outcomes.length === 0 ? 'none yet' : together(config.outcomes.map((o) => o.label))}
+                info="Each Return in the sub-flow is a port here, named after it, besides Error, which it leaves by when the sub-flow gets nowhere. They follow the sub-flow as it is saved. A Return gone from it keeps its port here only while a wire leaves that port."
+            >
+                {config.outcomes.map((o) => (
+                    <div key={o.id} className="kv">
+                        <b>{o.label}</b>
+                        <span>
+                            {o.missing
+                                ? 'no longer in the sub-flow'
+                                : o.slots.length === 0
+                                    ? 'hands back nothing'
+                                    : o.slots.map((slot) => `${slot.name} (${slotTypeLabel(slot.type)})`).join(', ')}
+                        </span>
+                    </div>
+                ))}
+            </Section>
+        </>
+    );
+}
+
 /** What reaches the node, and what leaves by each port. */
 function DataSection({node, available, tokens}: {
     node: FlowNode;
@@ -2261,6 +2514,8 @@ interface Props {
     shelf: SchemaShelf;
     /** Mailboxes the flow's triggers watch, for offering their folders. */
     accounts?: string[];
+    /** The workspace's flows, which a Sub-flow node runs one of. */
+    flows: FlowShelf;
 
     onChange(node: FlowNode): void;
 
@@ -2276,6 +2531,7 @@ export function Inspector({
                               onChange,
                               shelf,
                               accounts = [],
+                              flows,
                               onDelete,
                           }: Props): JSX.Element {
     if (!node) {
@@ -2348,6 +2604,14 @@ export function Inspector({
             {config.kind === 'move-email' && (
                 <MoveEmailFields nodeId={node.id} config={config} patch={patch} available={available}
                                  shelf={shelf} accounts={accounts}/>
+            )}
+            {config.kind === 'subflow' && (
+                <SubflowFields node={node} config={config} patch={patch} available={available} flows={flows}
+                               schemas={shelf.schemas}/>
+            )}
+            {config.kind === 'subflow.input' && <InputFields config={config} patch={patch} shelf={shelf}/>}
+            {config.kind === 'subflow.return' && (
+                <ReturnFields config={config} patch={patch} available={available}/>
             )}
             {config.kind === 'terminal' && <TerminalFields config={config} patch={patch}/>}
 

@@ -1,5 +1,5 @@
 import { cpSync, existsSync } from 'node:fs';
-import type { ContinuedFrom, Pass, Run } from '@shared/trace';
+import { type ContinuedFrom, everyPass, type Pass, type Run } from '@shared/trace';
 import { runFilesDir } from '../paths';
 
 /**
@@ -23,11 +23,18 @@ export interface Rewound extends ContinuedFrom {
 export function rewind(run: Run, seq: number): Rewound {
     const index = run.passes.findIndex((pass) => pass.seq === seq);
     const pass = run.passes[index];
+    // A sub-flow's pass is picked up from at the Sub-flow node that ran it, which runs the sub-flow again.
+    const outer = run.passes.find((p) => p.children && everyPass(p.children).some((child) => child.seq === seq));
+    if (!pass && outer) {
+        throw new Error(
+            `Pass ${seq} ran inside the sub-flow “${outer.subflow?.flowName ?? outer.nodeName}”. Continue from pass ${outer.seq}, ${outer.nodeName}, which runs it again.`,
+        );
+    }
     if (!pass) {
         throw new Error(
             run.passes.length === 0
                 ? `Run ${run.id} has no passes to continue from.`
-                : `Run ${run.id} has no pass ${seq}: its passes are numbered 1 to ${run.passes.length}.`,
+                : `Run ${run.id} has no pass ${seq}: its passes are numbered 1 to ${Math.max(...everyPass(run.passes).map((p) => p.seq))}.`,
         );
     }
     // A path and its edges are written one a pass: the passes before this one,

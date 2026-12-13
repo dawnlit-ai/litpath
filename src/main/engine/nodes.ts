@@ -8,6 +8,7 @@ import {
     type DraftOutcome,
     type ExtractorConfig,
     fieldText,
+    type InputConfig,
     fillFields,
     type FlowNode,
     type FolderGrant,
@@ -25,6 +26,7 @@ import {
     outputPorts,
     type ProcessorConfig,
     resolveNode,
+    type ReturnConfig,
     type Schemas,
     type SendConfig,
     type SendFailure,
@@ -32,6 +34,7 @@ import {
     sendProblems,
     SENT_PORT,
     SKIPPED_PORT,
+    START_PORT,
     stepModels,
     type SwitchConfig,
     type SwitchOutcome,
@@ -56,7 +59,14 @@ import * as outlook from '../outlook/bridge';
 /** What the engine hands a node, and what it expects back. */
 export interface NodeContext {
     runId: string;
+    /** The run's own flow: inside a sub-flow too, so an email gets one reply from the flow that a trigger started. */
     flowId: string;
+    /**
+     * The node as the app's records of drafts and sends know it: its id, after
+     * the ids of the Sub-flow nodes it runs inside, `call/inner`. So a sub-flow
+     * run from two places in a flow is two places in the records.
+     */
+    nodeKey: string;
     node: FlowNode;
     /** The workspace's named schemas, which the node's schema may refer to. */
     schemas: Schemas;
@@ -762,10 +772,10 @@ async function runCreateEmail(ctx: NodeContext, config: CreateEmailConfig): Prom
     // nodes a later run's route reaches; a new email is this node's.
     const email = repliedEmail(ctx.email);
     const earlier: ReplyRecord | undefined = fresh
-        ? findNewEmail(ctx.flowId, ctx.node.id, email)
+        ? findNewEmail(ctx.flowId, ctx.nodeKey, email)
         : findReply(ctx.flowId, email);
     if (earlier) {
-        const by = earlier.nodeId === ctx.node.id ? '' : ` by another node of this flow (${earlier.nodeId})`;
+        const by = earlier.nodeId === ctx.nodeKey ? '' : ` by another node of this flow (${earlier.nodeId})`;
         const why = `a ${what} about this email was already drafted${by}, ${earlier.at} (run ${earlier.runId}), to ${earlier.to}`;
         return {outPort: SKIPPED_PORT, summary: `No second ${what} — ${why}`, provided: handOn({why})};
     }
@@ -835,7 +845,7 @@ async function runCreateEmail(ctx: NodeContext, config: CreateEmailConfig): Prom
             mode: config.mode,
             runId: ctx.runId,
             flowId: ctx.flowId,
-            nodeId: ctx.node.id,
+            nodeId: ctx.nodeKey,
             account,
             draftEntryId: result.draftEntryId,
             to: result.to,
@@ -1005,7 +1015,7 @@ async function runSend(ctx: NodeContext, config: SendConfig): Promise<NodeOutcom
                 at: now(),
                 runId: ctx.runId,
                 flowId: ctx.flowId,
-                nodeId: ctx.node.id,
+                nodeId: ctx.nodeKey,
                 account: r.account,
                 draftEntryId: r.id,
                 slot: r.slot,
@@ -1124,6 +1134,19 @@ function runTerminal(config: TerminalConfig): NodeOutcome {
     return {outPort: null, disposition: config.disposition, summary: config.disposition};
 }
 
+// ── Sub-flows ────────────────────────────────────────────────────────────
+// The engine runs the sub-flow itself; these passes only mark where it starts and ends.
+
+function runInput(config: InputConfig): NodeOutcome {
+    const takes = config.inputs.map((input) => input.name).filter(Boolean);
+    return {outPort: START_PORT, summary: `Takes the email${takes.length > 0 ? `, ${takes.join(', ')}` : ''}`};
+}
+
+function runReturn(node: FlowNode, config: ReturnConfig): NodeOutcome {
+    const handed = config.slots.length > 0 ? `, handing back ${config.slots.join(', ')}` : '';
+    return {outPort: null, summary: `Returns by ${node.name}${handed}`};
+}
+
 export async function executeNode(ctx: NodeContext): Promise<NodeOutcome> {
     // None picked, or a name the workspace lacks: the canvas flags both, and a
     // test run of a flow being drawn stops here.
@@ -1148,6 +1171,14 @@ export async function executeNode(ctx: NodeContext): Promise<NodeOutcome> {
             return runSend(ctx, config);
         case 'move-email':
             return runMoveEmail(ctx, config);
+        case 'subflow.input':
+            return runInput(config);
+        case 'subflow.return':
+            return runReturn(ctx.node, config);
+        case 'subflow': {
+            const message = `${ctx.node.name} is a Sub-flow node, which the engine runs itself.`;
+            return {outPort: 'error', summary: message, error: message};
+        }
         case 'terminal':
             return runTerminal(config);
     }

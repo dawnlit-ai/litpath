@@ -79,6 +79,8 @@ interface NodeData extends Record<string, unknown> {
     /** The slots every path here fills. Undefined when no trigger reaches the node. */
     available?: Available;
     tokens: DataTokens;
+    /** A Sub-flow node's: the name of the flow it runs, when the workspace has it. */
+    subflowName?: string;
 }
 
 interface EdgeData extends Record<string, unknown> {
@@ -104,7 +106,7 @@ function MonitorNote({findings}: { findings: MonitorFinding[] }): JSX.Element {
 }
 
 function NodeCard({data, selected}: NodeProps): JSX.Element {
-    const {flowNode, pass, working, findings, drop, issues, available, tokens} = data as NodeData;
+    const {flowNode, pass, working, findings, drop, issues, available, tokens, subflowName} = data as NodeData;
     const reads = requires(flowNode);
     const meta = NODE_KIND_META[flowNode.kind];
     const ports = outputPorts(flowNode);
@@ -132,7 +134,7 @@ function NodeCard({data, selected}: NodeProps): JSX.Element {
             </div>
 
             <div className="node-title">{flowNode.name}</div>
-            <div className="node-sub">{describe(flowNode)}</div>
+            <div className="node-sub">{describe(flowNode, subflowName)}</div>
 
             {reads.length > 0 && (
                 <div className="node-io">
@@ -202,8 +204,8 @@ function NodeCard({data, selected}: NodeProps): JSX.Element {
     );
 }
 
-/** The one-line subtitle on a node card: its configuration at a glance. */
-function describe(node: FlowNode): string {
+/** The one-line subtitle on a node card: its configuration at a glance. `subflowName` is a Sub-flow node's flow's. */
+function describe(node: FlowNode, subflowName?: string): string {
     const c = node.config;
     switch (c.kind) {
         case 'trigger.outlook':
@@ -233,6 +235,15 @@ function describe(node: FlowNode): string {
             return movePath(c.path)
                 ? `To ${movePath(c.path)} · no model${c.output ? ` · → ${c.output}` : ''}`
                 : 'No folder yet';
+        case 'subflow':
+            if (!c.flow) return 'No sub-flow picked yet';
+            return `Runs ${subflowName ?? 'a flow no longer here'}${c.output ? ` · → ${c.output}` : ''}`;
+        case 'subflow.input': {
+            const takes = c.inputs.map((input) => input.name).filter(Boolean);
+            return `Takes the email${takes.length > 0 ? `, ${takes.join(', ')}` : ''}`;
+        }
+        case 'subflow.return':
+            return c.slots.length > 0 ? `Hands back ${c.slots.join(', ')}` : 'Hands back nothing';
         case 'terminal':
             return c.disposition;
     }
@@ -328,6 +339,8 @@ interface Props {
     slots: SlotCheck | null;
     /** Each slot's colour, which its wires, handles and chips take. */
     tokens: DataTokens;
+    /** The workspace's other flows' names, by id, for a Sub-flow node's card. */
+    flowNames: ReadonlyMap<string, string>;
     /** The nodes the selected run visited, when it has ended and so can be continued from one of them. */
     continuable: ReadonlySet<string> | null;
 
@@ -354,6 +367,7 @@ export function FlowCanvas({
                                highlight,
                                slots,
                                tokens,
+                               flowNames,
                                onChange,
                                onSelect,
                                onRunOutlookDrag,
@@ -423,10 +437,11 @@ export function FlowCanvas({
                         issues: slots?.issues.filter((issue) => issue.nodeId === n.id) ?? [],
                         available: slots?.available.get(n.id),
                         tokens,
+                        subflowName: n.config.kind === 'subflow' ? flowNames.get(n.config.flow) : undefined,
                     } satisfies NodeData,
                 };
             }),
-        [flow.nodes, measured, selectedNodeId, highlight, mailDrag, dropTarget, slots, tokens],
+        [flow.nodes, measured, selectedNodeId, highlight, mailDrag, dropTarget, slots, tokens, flowNames],
     );
 
     const removeEdge = useCallback(

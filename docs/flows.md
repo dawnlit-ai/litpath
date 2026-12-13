@@ -38,6 +38,11 @@ of concurrent activity.
   ticks. Its sending is off by default, and a test run never sends. It leaves by *Sent*, by *Held*, or by *Error*.
 - **Move email** — [files](#moving) the email into a folder in its mailbox, creating the folder if it does not exist,
   with no model. It leaves by *Moved* or by *Error*.
+- **Sub-flow** — runs another flow, a [sub-flow](#sub-flows), on the email as part of this run, and goes on by
+  the port of the Return it ends at, or by *Error* when it gets nowhere.
+- **Input** — makes its flow a sub-flow: where it starts when another flow runs it, and what it takes besides
+  the email.
+- **Return** — ends a sub-flow and hands slots back. The flow that ran it goes on by the port named after it.
 - **Terminal** — ends a path and records a disposition. It does nothing to the email: whatever a flow files or
   saves, one of its steps does, with its own tools.
 
@@ -189,6 +194,58 @@ Without it the email leaves by *Error*, naming the setting. Outlook's Move dialo
 other folder in the mailbox may have the folder's name, or have it inside its own (`Processed 2025` would for
 `Processed`). If one does, the email leaves by *Error*, naming the folders found, and is not moved. Outlook may refuse
 to create a folder on such a mailbox, so make it yourself in Outlook first.
+
+## Sub-flows
+
+One flow can hold the whole of an inbox's work, but it grows: a Categorizer, then a long chain behind each of its
+branches. A **sub-flow** takes one of those chains out into a flow of its own, which you open, edit and test on
+its own canvas, and which any number of flows can run.
+
+A sub-flow is a flow that starts at an **Input** rather than a trigger, and ends at one or more **Returns**. In
+the flow that runs it, a **Sub-flow** node names it:
+
+```
+Main:      Trigger → Categorizer ─ Pre-alert → [Sub-flow: Pre-alert] ─ Done ─────────→ Move email → Terminal
+                                                                      ├ Needs review → Terminal (needs-review)
+                                                                      └ Error ────────→ Terminal (failed)
+Pre-alert: Input (client) → Extractor → Create email → Return “Done” (hands back shipment, draft)
+                                └ Incomplete ───────→ Return “Needs review”
+```
+
+**What goes in.** The email always does, with its attachments. The Input lists what else the sub-flow takes,
+each a slot with one of the workspace's [schemas](#named-schemas), such as `client` · `Client`. The Sub-flow node
+fills each from a slot of its own that holds the same schema, picked under *Gives it*; it can be called something
+else there. The sub-flow sees nothing else of the run: its nodes read the email and what it was given, so it reads
+the same whichever flow runs it.
+
+**What comes back.** Each Return is a port on the Sub-flow node, named after the Return, so name a Return for its
+outcome: *Done*, *Needs review*. A Return ticks the slots it hands back, from those every path to it fills, and
+they come back as the fields of the Sub-flow node's **output slot**, which is named after the sub-flow when you
+pick it. A Switch rule, a placeholder or a folder path reads them through it: `pre_alert.shipment.bl_no`. Two
+Returns that hand back the same slots fill the same type, so where their ports' wires meet again the slot still
+counts. A Return the sub-flow gains shows up as a new port; one it loses goes from the node, unless its port has a
+wire, which stays, flagged, until you take it off.
+
+**How it runs.** Inside the run of the flow that runs it: one run in the Runs panel, one run folder, so an
+attachment saved on one side is there on the other, and one email, so a Move email inside a sub-flow files it for
+the flow that ran it too. The sub-flow's passes show in the run's trace inside the Sub-flow node's pass. It leaves by
+*Error* when the sub-flow gets nowhere: a step in it fails, or one of its ports has no wire. A **Terminal** in a
+sub-flow ends the whole run there, with its disposition. A sub-flow can run sub-flows of its own, but no flow may
+come back round to itself; the canvas flags one that does.
+
+**Drafts and sends** count against the flow a trigger started. An email still gets one reply from that flow,
+whether its Create email is in the flow itself or in a sub-flow it runs; and a sub-flow run from two places in one
+flow drafts its new email once from each.
+
+**What it is checked against.** The canvas checks a Sub-flow node against the sub-flow as it is now: each input is
+given a slot that holds its schema, and its ports are the sub-flow's Returns. Saving a sub-flow brings every
+Sub-flow node that runs it up to date, in every flow. A sub-flow with a problem of its own is flagged on the node
+that runs it, so a flow can't be watched while a sub-flow it runs has one. A run reads every sub-flow it may run as
+it starts, so one edited meanwhile doesn't change it halfway.
+
+A sub-flow is never watched itself: the start window marks it *sub-flow*, and its canvas has no *Start watching*.
+A flow can't have both a trigger and an Input. Deleting a sub-flow is refused while a flow runs it, saying which.
+Continuing a run picks up at a Sub-flow node, which runs its sub-flow again from its Input; not at a pass inside one.
 
 ## Data on the wire
 

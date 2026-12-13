@@ -2,6 +2,7 @@ import type { JSX, MouseEvent, ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     findTriggers,
+    isSubflow,
     type Flow,
     type JsonSchema,
     nodeSchema,
@@ -85,6 +86,7 @@ function shape(flow: Flow): string {
     if (flow.nodes.length === 0) return 'empty';
     const triggers = findTriggers(flow).length;
     const nodes = `${flow.nodes.length} node${flow.nodes.length === 1 ? '' : 's'}`;
+    if (isSubflow(flow)) return `${nodes} · sub-flow`;
     return triggers === 0 ? `${nodes} · no trigger` : `${nodes} · ${triggers} trigger${triggers === 1 ? '' : 's'}`;
 }
 
@@ -724,9 +726,14 @@ export function Welcome(): JSX.Element {
     const flowActions = (entry: FlowEntry): MenuItem[] => [
         {label: 'Open', onSelect: () => void open(entry.flow)},
         {label: 'Show file in folder', onSelect: () => void window.api.flows.reveal(entry.flow.id)},
-        status?.flowIds.includes(entry.flow.id) === true
-            ? {label: 'Stop watching', separator: true, onSelect: () => void setWatching(entry.flow.id, false)}
-            : {label: 'Start watching', separator: true, onSelect: () => void setWatching(entry.flow.id, true)},
+        // A sub-flow is run by the flows that run it, never watched itself.
+        ...(isSubflow(entry.flow)
+            ? []
+            : [
+                status?.flowIds.includes(entry.flow.id) === true
+                    ? {label: 'Stop watching', separator: true, onSelect: () => void setWatching(entry.flow.id, false)}
+                    : {label: 'Start watching', separator: true, onSelect: () => void setWatching(entry.flow.id, true)},
+            ]),
         {label: 'Rename…', separator: true, onSelect: () => setDialog({kind: 'rename', entry})},
         {label: 'Duplicate…', onSelect: () => setDialog({kind: 'duplicate', entry})},
         {label: 'Delete…', separator: true, danger: true, onSelect: () => setDialog({kind: 'delete', entry})},
@@ -1268,7 +1275,12 @@ export function Welcome(): JSX.Element {
                                         <div className="grow">
                                             <div className="title">
                                                 {entry.flow.name}
-                                                {watched.has(entry.flow.id) ? (
+                                                {isSubflow(entry.flow) ? (
+                                                    <span className="badge"
+                                                          title="It starts at an Input: other flows run it through a Sub-flow node, and it is never watched itself">
+                                                        sub-flow
+                                                    </span>
+                                                ) : watched.has(entry.flow.id) ? (
                                                     <span className="badge ok"
                                                           title="A trigger in this flow is being polled">
                                                         <span className="dot live"/> watching

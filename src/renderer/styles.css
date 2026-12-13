@@ -65,6 +65,9 @@
     --k-create-email: #db2777;
     --k-send: #ea580c;
     --k-move-email: #0284c7;
+    --k-subflow: #b45309;
+    --k-input: #65a30d;
+    --k-return: #57534e;
     --k-terminal: #64748b;
 
     /*
@@ -137,6 +140,9 @@
     --k-create-email: #f472b6;
     --k-send: #fb923c;
     --k-move-email: #38bdf8;
+    --k-subflow: #fbbf24;
+    --k-input: #a3e635;
+    --k-return: #a8a29e;
     --k-terminal: #9aa0a6;
 
     --data-email: #38bdf8;
@@ -195,6 +201,18 @@ body {
 
 .kind-move-email {
     --k: var(--k-move-email);
+}
+
+.kind-subflow {
+    --k: var(--k-subflow);
+}
+
+.kind-input {
+    --k: var(--k-input);
+}
+
+.kind-return {
+    --k: var(--k-return);
 }
 
 .kind-terminal {
@@ -1926,6 +1944,26 @@ button.wide {
     flex-direction: column;
     gap: 6px;
     margin-bottom: 8px;
+}
+
+/* One thing a sub-flow's Input takes: its name, schema and description, set apart from the next. */
+.subflow-input {
+    padding-bottom: 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+}
+
+/* A Sub-flow node's pass holds the sub-flow's passes, set in under it. */
+.pass-children {
+    margin: 4px 0 4px 14px;
+    padding-left: 8px;
+    border-left: 2px solid var(--k-subflow);
+}
+
+.pass-children-title {
+    font-size: 0.9em;
+    color: var(--muted);
+    margin-bottom: 4px;
 }
 
 .placeholder-row {
