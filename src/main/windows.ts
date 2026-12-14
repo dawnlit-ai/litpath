@@ -40,6 +40,11 @@ let lastUsed: BrowserWindow | null = null;
  * minimised to the taskbar not visible too, so visibility cannot tell the two apart.
  */
 const inTray = new Set<BrowserWindow>();
+/** Set once LitPath starts quitting, when the windows it closes are not to be replaced. */
+let quitting = false;
+app.on('before-quit', () => {
+    quitting = true;
+});
 
 interface Frame {
     width: number;
@@ -242,6 +247,9 @@ function track(project: Project): void {
     project.win.on('closed', () => {
         const at = projects.indexOf(project);
         if (at !== -1) projects.splice(at, 1);
+        // The last canvas gone, the start page offers the next flow. Opened before
+        // Electron counts the windows left, so the app is not windowless in between.
+        if (projects.length === 0 && !quitting) showWelcome();
     });
 }
 
@@ -263,7 +271,7 @@ function beside(frame: Frame): Frame {
     };
 }
 
-/** The start page: opened at launch, and again whenever a flow is asked for. */
+/** The start page: opened at launch, whenever a flow is asked for, and when the last canvas closes. */
 export function showWelcome(): void {
     if (welcome && !welcome.isDestroyed()) {
         raise(welcome);
