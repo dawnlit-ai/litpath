@@ -738,6 +738,128 @@ async function main(): Promise<void> {
     check('continuing from a node since deleted is refused, naming it', goneRefusal.includes('is no longer in “Continue check”'), goneRefusal);
     await call('delete_flow', {flowId: relay});
 
+    // A sub-flow: a flow another runs inside its own run. Switches between their
+    // ends again, so no Outlook and no Claude.
+    const {everyPass} = await import('../src/shared/trace');
+    const made = async (tool: string, args: Record<string, unknown>): Promise<string> =>
+        (JSON.parse(await call(tool, args)) as { id: string }).id;
+    const inner = await made('create_flow', {name: 'Inner check'});
+    const innerIn = await made('add_node', {flowId: inner, kind: 'subflow.input'});
+    const innerSwitch = await made('add_node', {flowId: inner, kind: 'switch'});
+    const innerDone = await made('add_node', {flowId: inner, kind: 'subflow.return', name: 'Sorted'});
+    await call('update_node', {
+        flowId: inner,
+        nodeId: innerIn,
+        config: {inputs: [{name: 'given', schema: {}, description: ''}]},
+    });
+    await call('update_node', {flowId: inner, nodeId: innerSwitch, config: {output: 'sorted'}});
+    await call('update_node', {flowId: inner, nodeId: innerDone, config: {slots: ['given', 'sorted']}});
+    await call('connect', {flowId: inner, from: innerIn, port: 'out', to: innerSwitch});
+    await call('connect', {flowId: inner, from: innerSwitch, port: 'otherwise', to: innerDone});
+
+    const outer = await made('create_flow', {name: 'Outer check'});
+    const outerIn = await made('add_node', {flowId: outer, kind: 'trigger.outlook'});
+    const outerSwitch = await made('add_node', {flowId: outer, kind: 'switch'});
+    const outerCall = await made('add_node', {flowId: outer, kind: 'subflow'});
+    const outerEnd = await made('add_node', {flowId: outer, kind: 'terminal'});
+    await call('update_node', {flowId: outer, nodeId: outerSwitch, config: {output: 'ack'}});
+    await call('update_node', {
+        flowId: outer,
+        nodeId: outerCall,
+        config: {flow: inner, inputs: [{name: 'given', from: 'ack'}], output: 'back'},
+    });
+    await call('connect', {flowId: outer, from: outerIn, port: 'out', to: outerSwitch});
+    await call('connect', {flowId: outer, from: outerSwitch, port: 'otherwise', to: outerCall});
+    await call('connect', {flowId: outer, from: outerCall, port: `return:${innerDone}`, to: outerEnd});
+    await call('update_node', {flowId: inner, nodeId: innerDone, name: 'Filed'});
+    const caller = getFlow(outer);
+    const callerConfig = caller?.nodes.find((n) => n.id === outerCall)?.config;
+    check(
+        'a Return renamed in a sub-flow is renamed on the node that runs it, whose wire stays',
+        callerConfig?.kind === 'subflow' &&
+        callerConfig.outcomes.map((o) => o.label).join() === 'Filed' &&
+        caller?.edges.some((e) => e.source === outerCall && e.target === outerEnd) === true,
+        JSON.stringify(callerConfig),
+    );
+
+    const nestedId = watcher.enqueueManual(outer, outerIn, email);
+    await settle();
+    const nested = getRun(nestedId);
+    const callPass = nested?.passes.find((p) => p.nodeId === outerCall);
+    const handedBack = JSON.stringify(nested?.data.back);
+    check(
+        'a sub-flow runs inside the run, its passes under the node that ran it, and hands its slots back',
+        nested?.status === 'completed' && nested.disposition === 'done' &&
+        callPass?.children?.map((p) => p.nodeId).join() === [innerIn, innerSwitch, innerDone].join() &&
+        JSON.stringify((nested.data.back as {
+            given?: unknown
+        } | undefined)?.given) === JSON.stringify(nested.data.ack),
+        handedBack,
+    );
+    /** The run `from` continued from its pass `seq`, once it has ended. */
+    const continueAt = async (from: string, seq: number) => {
+        const id = watcher.enqueueContinuation(watcher.windBack(from, seq), email);
+        await settle();
+        return getRun(id);
+    };
+    for (const pass of callPass?.children ?? []) {
+        const on = await continueAt(nestedId, pass.seq);
+        check(
+            `a run continued inside a sub-flow, from its ${pass.nodeName}, has what the sub-flow was given`,
+            on?.status === 'completed' && on.disposition === 'done' && JSON.stringify(on.data.back) === handedBack,
+            on?.error ?? JSON.stringify(on?.data),
+        );
+    }
+    const past = await continueAt(nestedId, nested?.passes.at(-1)?.seq ?? 0);
+    const keptPasses = everyPass(past?.passes.slice(0, -1) ?? []);
+    check(
+        'continued from after a sub-flow, the passes in it are marked carried too',
+        keptPasses.length === 6 && keptPasses.every((p) => p.carried === true) && past?.passes.at(-1)?.carried === undefined,
+        JSON.stringify(keptPasses.map((p) => [p.seq, p.carried])),
+    );
+
+    const aloneId = watcher.enqueueSubflow(inner, email, {given: {route: 'typed'}});
+    await settle();
+    const alone = getRun(aloneId);
+    check(
+        'a sub-flow run on its own ends at its Return',
+        alone?.status === 'completed' && alone.disposition === 'returned Filed',
+        alone?.error ?? alone?.disposition,
+    );
+    const aloneAgain = await continueAt(aloneId, alone?.passes[0]?.seq ?? 0);
+    check(
+        '… and continued from its Input, has what it was given',
+        aloneAgain?.status === 'completed' && JSON.stringify(aloneAgain.data.given) === '{"route":"typed"}',
+        aloneAgain?.error ?? JSON.stringify(aloneAgain?.data),
+    );
+
+    const wordy = getRun(nestedId);
+    const wordyPass = wordy?.passes.find((p) => p.nodeId === outerCall)?.children?.[0];
+    if (wordy && wordyPass) {
+        wordyPass.events.push({
+            at: new Date().toISOString(),
+            type: 'note',
+            label: 'Long',
+            detail: 'wordy '.repeat(2_000)
+        });
+        saveRun(wordy);
+    }
+    check(
+        'get_run leaves out the events of a sub-flow’s passes when asked to',
+        !(await call('get_run', {runId: nestedId, includeEvents: false})).includes('wordy'),
+    );
+    const trimmed = await call('get_run', {runId: nestedId});
+    check('… and cuts a long one down otherwise', trimmed.includes('wordy') && trimmed.includes('more characters)'));
+
+    const subflowRefusal = async (tool: string): Promise<string> => {
+        const result = await client.callTool({name: tool, arguments: {flowId: inner}});
+        return result.isError === true ? JSON.stringify(result.content) : '';
+    };
+    check('a sub-flow is never watched itself', (await subflowRefusal('start_watching')).includes('is a sub-flow'));
+    check('a sub-flow is not deleted while a flow runs it, which it names', (await subflowRefusal('delete_flow')).includes('Outer check'));
+    await call('delete_flow', {flowId: outer});
+    await call('delete_flow', {flowId: inner});
+
     // The AI monitor: a trigger with it on brings it into each run it starts, and
     // reviews the run once it ends. With every agent switched off the review fails
     // at once, no model asked, which is enough to follow it from end to end.

@@ -25,7 +25,7 @@ import {
 } from '@shared/flow';
 import { LOG_LEVELS, LOG_SOURCES } from '@shared/log';
 import type { WorkspaceChange } from '@shared/ipc';
-import { type EmailEnvelope, type Pass, type Run, subflowCalls, toSummary, truncate } from '@shared/trace';
+import { type EmailEnvelope, type Pass, type PassUnderWay, type Run, subflowCalls, toSummary, truncate } from '@shared/trace';
 import { isObject } from '@shared/util';
 import type { QueuedRun, Watcher } from '../engine/watcher';
 import { logEntries, logEntriesOn } from '../log';
@@ -345,21 +345,27 @@ const describeEmail = (email: EmailEnvelope) => ({
 });
 
 function describeRun(run: Run, includeEvents: boolean) {
-    const describePass = <P extends Pick<Pass, 'events'>>(pass: P) => ({
-        ...pass,
-        eventCount: pass.events.length,
+    const trimEvents = <P extends Pick<Pass, 'events'>>(part: P) => ({
+        ...part,
+        eventCount: part.events.length,
         events: includeEvents
-            ? pass.events.map((event) => ({
+            ? part.events.map((event) => ({
                 ...event,
                 detail: event.detail === undefined ? undefined : truncate(event.detail, MAX_DETAIL_CHARS),
             }))
             : [],
     });
+    // A Sub-flow node's pass holds its sub-flow's, each with events of its own.
+    const describePass = (pass: Pass | PassUnderWay): object => ({
+        ...trimEvents(pass),
+        ...(pass.children ? {children: pass.children.map(describePass)} : {}),
+        ...('current' in pass && pass.current ? {current: describePass(pass.current)} : {}),
+    });
     return {
         ...run,
         passes: run.passes.map(describePass),
         current: run.current && describePass(run.current),
-        monitor: run.monitor && describePass(run.monitor),
+        monitor: run.monitor && trimEvents(run.monitor),
     };
 }
 

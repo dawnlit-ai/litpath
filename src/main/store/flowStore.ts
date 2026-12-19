@@ -112,6 +112,9 @@ function syncCallers(sub: Flow): void {
     }
 }
 
+/** Whether any flow runs `id` through a Sub-flow node, whether or not it still has the Input to be run by. */
+export const isCalled = (id: string): boolean => callersOf(listFlows(), id).length > 0;
+
 /**
  * Refuse to delete a flow another flow runs as a sub-flow: its Sub-flow nodes
  * would run nothing. Says which do.

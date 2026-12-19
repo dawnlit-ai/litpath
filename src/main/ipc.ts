@@ -188,8 +188,9 @@ function handleCanvasSave(): void {
         }
         const outcome = await save(String(id), flow);
         // A sub-flow's save may have brought the flows that run it up to date, and
-        // changes what they are checked against: their canvases re-read.
-        if ('saved' in outcome && outcome.saved && isSubflow(outcome.saved)) {
+        // changes what they are checked against: their canvases re-read. So does one
+        // that takes away the Input of a flow others still run.
+        if ('saved' in outcome && outcome.saved && (isSubflow(outcome.saved) || flowStore.isCalled(outcome.saved.id))) {
             broadcast(IPC.evtWorkspaceChanged, {flows: true}, event.sender);
         }
         return outcome;

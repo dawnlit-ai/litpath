@@ -50,6 +50,14 @@ export interface Resume {
 const filled = (passes: Pass[]): Record<string, unknown> =>
     Object.assign({}, ...passes.map((p) => p.provided ?? {})) as Record<string, unknown>;
 
+/**
+ * What a run of `passes` starts with besides the email: what their Input was
+ * given, when they are a sub-flow's. The Input reads it rather than fills it, so
+ * a run picking up at the Input itself needs it from here.
+ */
+const givenAtStart = (passes: readonly Pass[]): Record<string, unknown> | undefined =>
+    passes[0]?.nodeKind === 'subflow.input' ? passes[0].provided : undefined;
+
 /** Where the pass `seq` is among `passes`: its index, then its index among that pass's sub-flow passes, and so on. */
 function locate(passes: readonly Pass[], seq: number): number[] | null {
     for (const [i, pass] of passes.entries()) {
@@ -66,9 +74,9 @@ function resumeIn(call: Pass, at: number[]): Resume {
     const children = call.children ?? [];
     const pass = children[index];
     if (!pass) throw new Error(`Pass ${call.seq} has no pass at ${index} in its sub-flow.`);
-    const input = children[0];
-    // Before phase 3 an Input kept no record of what it was given, which picking up inside needs.
-    if (index > 0 && input?.nodeKind === 'subflow.input' && input.provided === undefined) {
+    const given = givenAtStart(children);
+    // The first nightlies with sub-flows kept no record of what an Input was given, which picking up inside needs.
+    if (children[0]?.nodeKind === 'subflow.input' && given === undefined) {
         throw new Error(
             `Pass ${pass.seq} ran inside “${call.subflow?.flowName ?? call.nodeName}” before LitPath recorded what a sub-flow is given, so the run can't pick up there. Continue from pass ${call.seq}, ${call.nodeName}, which runs it again.`,
         );
@@ -80,7 +88,7 @@ function resumeIn(call: Pass, at: number[]): Resume {
         nodeId: pass.nodeId,
         passes,
         edgePath: (call.edgePath ?? []).slice(0, index),
-        data: filled(passes),
+        data: {...given, ...filled(passes)},
         ...(deeper.length > 0 ? {inside: resumeIn(pass, deeper)} : {}),
     };
 }
@@ -110,7 +118,7 @@ export function rewind(run: Run, seq: number): Rewound {
         passes,
         path: run.path.slice(0, index),
         edgePath: run.edgePath.slice(0, index),
-        data: filled(passes),
+        data: {...givenAtStart(run.passes), ...filled(passes)},
         ...(deeper.length > 0 ? {inside: resumeIn(top, deeper)} : {}),
         filesDir: runFilesDir(run.id),
     };
@@ -122,11 +130,18 @@ export function lastCarried(resume: Resume | undefined): number {
     return Math.max(resume.callSeq, ...everyPass(resume.passes).map((p) => p.seq), lastCarried(resume.inside));
 }
 
+/** `pass` marked carried, and the passes of the sub-flow it ran with it. */
+const carry = (pass: Pass): Pass => ({
+    ...pass,
+    carried: true,
+    ...(pass.children ? {children: pass.children.map(carry)} : {}),
+});
+
 /** `resume` with every pass it carries marked carried, at every depth. */
 function markCarried(resume: Resume): Resume {
     return {
         ...resume,
-        passes: resume.passes.map((pass) => ({...pass, carried: true})),
+        passes: resume.passes.map(carry),
         ...(resume.inside ? {inside: markCarried(resume.inside)} : {}),
     };
 }
@@ -139,7 +154,7 @@ function markCarried(resume: Resume): Resume {
  */
 export function carryOver(rewound: Rewound, scratchDir: string): Pick<Rewound, 'passes' | 'data' | 'inside'> {
     const carried = {
-        passes: rewound.passes.map((pass) => ({...pass, carried: true})),
+        passes: rewound.passes.map(carry),
         data: rewound.data,
         ...(rewound.inside ? {inside: markCarried(rewound.inside)} : {}),
     };
