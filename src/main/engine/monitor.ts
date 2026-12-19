@@ -358,7 +358,7 @@ function tally(findings: MonitorFinding[]): string {
 }
 
 /** The findings as the console's detail shows them, one paragraph each. */
-export function findingsText(findings: MonitorFinding[]): string {
+function findingsText(findings: MonitorFinding[]): string {
     return findings
         .map((f) =>
             [

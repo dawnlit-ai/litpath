@@ -272,7 +272,7 @@ export const RETIRED_TOOLS: Record<RetiredTool, { label: string; node: string; k
 
 /** What a Create email drafts: a reply to the email, or a new email of its own. */
 export type EmailMode = 'reply' | 'new';
-export const EMAIL_MODES: EmailMode[] = ['reply', 'new'];
+const EMAIL_MODES: EmailMode[] = ['reply', 'new'];
 
 /** One of a template's `{{NAME}}` placeholders, and the field an earlier node filled that fills it. */
 export interface Placeholder {
@@ -471,10 +471,10 @@ export interface Port {
 export const UNMATCHED_PORT = 'unmatched';
 
 /** A Switch's port for an email no rule matched. */
-export const OTHERWISE_PORT = 'otherwise';
+const OTHERWISE_PORT = 'otherwise';
 
 /** The port a Switch's route leaves by. */
-export const routePort = (routeId: string): string => `route:${routeId}`;
+const routePort = (routeId: string): string => `route:${routeId}`;
 
 /** A Create email's ports: drafted on this run, and drafted by an earlier one. */
 export const DRAFTED_PORT = 'drafted';
@@ -492,7 +492,7 @@ const RETURN_PORT = 'return:';
 export const returnPort = (returnId: string): string => `${RETURN_PORT}${returnId}`;
 
 /** The Return a Sub-flow node's port stands for, or null for its Error port. */
-export const returnOf = (port: string): string | null =>
+const returnOf = (port: string): string | null =>
     port.startsWith(RETURN_PORT) ? port.slice(RETURN_PORT.length) : null;
 
 /** An Input's one port. */
@@ -893,7 +893,7 @@ export function inputSlots(config: InputConfig): Slot[] {
  * two Returns handing back the same slots fill the same type, and still do where
  * their ports' wires meet again.
  */
-export function returnedSchema(outcome: Pick<SubflowOutcome, 'slots'>): JsonSchema {
+function returnedSchema(outcome: Pick<SubflowOutcome, 'slots'>): JsonSchema {
     return {
         type: 'object',
         title: 'Returned',
@@ -951,7 +951,7 @@ export interface DraftOutcome {
 }
 
 /** The shape of a Create email's output slot: the app's own, not one of the workspace's. */
-export const DRAFT_SCHEMA: JsonSchema = {
+const DRAFT_SCHEMA: JsonSchema = {
     type: 'object',
     title: 'Draft',
     properties: {
@@ -1005,7 +1005,7 @@ export interface SendOutcome {
 }
 
 /** The shape of a Send's output slot: the app's own. */
-export const SEND_SCHEMA: JsonSchema = {
+const SEND_SCHEMA: JsonSchema = {
     type: 'object',
     title: 'Sending',
     properties: {
@@ -1067,14 +1067,14 @@ export interface SwitchOutcome {
 }
 
 /** What a Switch's ways out are called, on its ports and in its output slot: each route's label, and Otherwise. */
-export const OTHERWISE_LABEL = 'Otherwise';
+const OTHERWISE_LABEL = 'Otherwise';
 export const routeLabel = (route: SwitchRoute): string => route.label || route.id;
 
 /**
  * The shape of a Switch's output slot: the app's own. Its route is one of the
  * Switch's, listed, so a later Switch's rule on it is checked as any choice is.
  */
-export function switchSchema(config: SwitchConfig): JsonSchema {
+function switchSchema(config: SwitchConfig): JsonSchema {
     return {
         type: 'object',
         title: 'Route',
@@ -1351,7 +1351,7 @@ export interface MoveEmailOutcome {
 }
 
 /** The shape of a Move email's output slot: the app's own. */
-export const MOVE_EMAIL_SCHEMA: JsonSchema = {
+const MOVE_EMAIL_SCHEMA: JsonSchema = {
     type: 'object',
     title: 'Move',
     properties: {
@@ -1675,7 +1675,7 @@ export const findInput = (flow: Flow): FlowNode | undefined => flow.nodes.find((
 export const isSubflow = (flow: Flow): boolean => findInput(flow) !== undefined;
 
 /** Where a run of the flow can start: each trigger, and its Input. */
-export function findStarts(flow: Flow): FlowNode[] {
+function findStarts(flow: Flow): FlowNode[] {
     return flow.nodes.filter((n) => n.kind === 'trigger.outlook' || n.kind === 'subflow.input');
 }
 
@@ -1692,7 +1692,7 @@ export function callersOf(flows: readonly Flow[], id: string): { flow: Flow; nod
  * The flows a run of `from` goes through, one Sub-flow node after another, to
  * come to `to`: `from` first and `to` last. Null when it never comes to it.
  */
-export function callPath(flows: readonly Flow[], from: string, to: string): Flow[] | null {
+function callPath(flows: readonly Flow[], from: string, to: string): Flow[] | null {
     const byId = new Map(flows.map((f) => [f.id, f]));
     const seen = new Set<string>();
     const walk = (id: string): Flow[] | null => {
@@ -1976,7 +1976,7 @@ export interface OfferedModel {
  * takes it; otherwise a model that must have one gets its top level. Opus as well
  * while the list is on its way, or when nothing is installed to list any.
  */
-export function startingModel(
+function startingModel(
     offered: readonly OfferedModel[] | null | undefined,
     effort: string,
 ): Omit<ModelChoice, 'enabled'> {

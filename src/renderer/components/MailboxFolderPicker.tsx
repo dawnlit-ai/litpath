@@ -4,7 +4,7 @@ import { movePath } from '@shared/flow';
 import type { MailboxFolderOption } from '@shared/ipc';
 
 /** A path as Outlook would find it: no mailbox, one kind of separator, any case. */
-export const folderKey = (path: string): string =>
+const folderKey = (path: string): string =>
     movePath(path).replace(/[\\/]+/g, '\\').replace(/\\$/, '').toLowerCase();
 
 const segments = (path: string): string[] =>

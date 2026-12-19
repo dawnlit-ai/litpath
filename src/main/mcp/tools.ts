@@ -25,7 +25,15 @@ import {
 } from '@shared/flow';
 import { LOG_LEVELS, LOG_SOURCES } from '@shared/log';
 import type { WorkspaceChange } from '@shared/ipc';
-import { type EmailEnvelope, type Pass, type PassUnderWay, type Run, subflowCalls, toSummary, truncate } from '@shared/trace';
+import {
+    type EmailEnvelope,
+    type Pass,
+    type PassUnderWay,
+    type Run,
+    subflowCalls,
+    toSummary,
+    truncate
+} from '@shared/trace';
 import { isObject } from '@shared/util';
 import type { QueuedRun, Watcher } from '../engine/watcher';
 import { logEntries, logEntriesOn } from '../log';
@@ -77,7 +85,7 @@ it is; only the person can open another.
 
 A flow is a graph. Every node hands the email out of exactly one output port and
 the engine follows the single edge attached to it, so a run is a readable path
-rather than a fan-out. The nine node kinds:
+rather than a fan-out. The node kinds:
 
 - trigger.outlook — watches the mailbox folders it ticks and starts a run per
                     new email. \`folders\` holds each one's path under the

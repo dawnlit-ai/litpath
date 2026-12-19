@@ -35,6 +35,9 @@ Outlook Inbox ──▶ Categorize ──┬─ "Invoice"      ─▶ Process (s
   sending is off by default, and a test run never sends.
 - **Move email** — files the email into a folder in its mailbox, creating the folder if it does not exist, with no
   model.
+- **Sub-flow** — runs another flow as part of this run, so a chain of steps can be kept, edited and tested on its own
+  and used from several places. That flow starts at an **Input** and ends at **Returns**, each a port on the Sub-flow
+  node. See [Sub-flows](docs/flows.md#sub-flows).
 - **Terminal** — ends a path and records a disposition.
 
 Each node hands the email out of exactly **one** output port, so a run is a readable path rather than a cloud of
@@ -135,6 +138,7 @@ modified source.
 
 The licence covers this repository's own code, not what it talks to. `@anthropic-ai/claude-agent-sdk` is proprietary
 ("© Anthropic PBC. All rights reserved", subject to Anthropic's
-[legal agreements](https://code.claude.com/docs/en/legal-and-compliance)), and `@dawnlit/outlook-bridge` is
-Apache-2.0. Neither is held in this repository; both are installed from npm by whoever builds the app. A release build
+[legal agreements](https://code.claude.com/docs/en/legal-and-compliance)), and `@dawnlit/outlook-bridge` and
+`@dawnlit/agent-harness` are Apache-2.0. None is held in this repository: whoever builds the app installs the SDK from
+npm, and builds the other two from [checkouts beside this one](docs/development.md#run-from-source). A release build
 carries the SDK's own code, but not Claude Code, which anyone who wants it installs from Anthropic.

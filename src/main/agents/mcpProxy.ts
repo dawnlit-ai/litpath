@@ -88,7 +88,7 @@ export interface ProxiedServer {
  * `onUnquoted` hears of each tool call whose arguments lost quotes, with the keys;
  * `onCall`, of every tool call, before it is passed on.
  */
-export async function proxyServer(
+async function proxyServer(
     name: string,
     upstream: Exclude<AgentMcpServer, { type: 'sse' }>,
     defaultCwd: string,
