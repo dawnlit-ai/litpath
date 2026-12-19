@@ -29,6 +29,8 @@ Outlook Inbox ──▶ Categorize ──┬─ "Invoice"      ─▶ Process (s
 - **Extractor** — pulls fields out of the email into a workspace schema you pick, for later steps to read.
 - **Processor** — runs Claude with the workspace's [skills](docs/skills.md), the ones you tick first, holding tools
   scoped to this one email.
+- **Tool** — calls one tool of an MCP server with what earlier steps found, and passes on its answer. No model runs, and
+  nothing is reworded on the way.
 - **Create email** — drafts a reply, or a new email, from a template email in the mailbox, filled in from what
   earlier steps found, a Switch before it picking whether, and which. No model runs, and nothing is drafted twice.
 - **Send** — sends the drafts a Create email made earlier in the same run, picked by the draft slots it ticks. Its

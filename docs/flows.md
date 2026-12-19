@@ -39,6 +39,8 @@ foot of the canvas puts them back. It changes where nodes are and nothing else.
   *Error*. Give it an output slot and one of the workspace's schemas and its result fills that slot on *Done*, so a
   long job can be split into steps that each hand their work to the next — and a run that stops shows which step it
   stopped at. It drafts, sends and moves no mail: a Create email, Send or Move email after it does.
+- **Tool** — [calls one tool](#calling-a-tool) of one of the workspace's MCP servers with what earlier steps found, and
+  with no model. It leaves by *Done* or by *Error*.
 - **Create email** — drafts a [reply](#create-email) to the email, or a new email, from a template email in the
   mailbox, its placeholders filled from what earlier steps found. It runs no model, and drafts nothing an earlier run
   already drafted. It leaves by *Drafted*, by *Already drafted*, or by *Error*.
@@ -203,6 +205,36 @@ other folder in the mailbox may have the folder's name, or have it inside its ow
 `Processed`). If one does, the email leaves by *Error*, naming the folders found, and is not moved. Outlook may refuse
 to create a folder on such a mailbox, so make it yourself in Outlook first.
 
+## Calling a tool
+
+Some steps have nothing to decide: they take what an earlier step found, hand it to a tool and pass on the answer. A
+**Tool** does that with no model, so nothing is reworded on the way, the same data always makes the same call, and it
+costs no quota.
+
+Pick the **tool** from those the workspace's [MCP servers](skills.md#mcp-servers) offer; a server has to be allowed
+first, as for any step. Under *Gives it* is each argument the tool takes, marked *needed* where the tool cannot be
+called without it, and filled in one of two ways:
+
+- **From a field** — a slot, or a field in one: `carrier_notice`, `order.row`. Unlike a Switch's rule, it can be a whole
+  slot, a list or a group of fields, and it is given unchanged. One that holds nothing on a run is left out of the call,
+  which the run's trace says.
+- **Always** — the same value on every run, of the type the tool takes: text, a number, yes or no, or JSON for a list or
+  a group.
+
+The canvas flags an argument that is needed and not filled, and a field the slot's schema lacks.
+
+With an **output** slot, the tool's answer has to be data matching the slot's schema, and fills it on *Done*. Without
+one, any answer will do. **Says** names a text field of the answer, such as `why`, to show as what the step did in the
+runs panel: a run left for a person is easier to pick up when the tool says why.
+
+The step leaves by *Error* when the server cannot start, the tool fails, it gives no answer in ten minutes, or the answer
+does not match the schema. It calls the tool once and never again by itself. A call whose answer was lost may still have
+done its work, and the error says so, so check before running the email again.
+
+A Tool only calls. To act on what came back, put a [Switch](#switches) after it, with a rule on a field of the answer: a
+rule compares one value, so a tool made for a flow does well to answer with a word to go by, such as `match` or `none`.
+When the answer needs reading rather than comparing, use a Processor with the tool in its Access instead.
+
 ## Sub-flows
 
 One flow can hold the whole of an inbox's work, but it grows: a Categorizer, then a long chain behind each of its
@@ -297,8 +329,8 @@ both. Under the email, *Its attachments* lets it save them into the run folder t
 alone. Without the email it gets none of the email's content, and works from those slots alone — so an Extractor can
 pull the fields, and a Processor work from them without the email's wording to steer it. An Extractor always
 reads the email, with its attachments when *Its attachments* is ticked under it, and any slots it ticks besides, and a
-Switch the slots its rules name. The inspector's *Reads* list names the schema each slot carries
-beside it, such as `order` · `Shipment`, or *No schema yet* when the node that fills it has not picked one.
+Switch the slots its rules name, and a Tool the ones its arguments do. The inspector's *Reads* list names the schema
+each slot carries beside it, such as `order` · `Shipment`, or *No schema yet* when the node that fills it has not picked one.
 
 Each card lists the slots it **reads** under its title, and each port shows the slot it **adds**, if any; hover one
 for its type. Every slot has a colour of its own — the email's, then one per slot a node fills — and a wire takes the

@@ -44,6 +44,7 @@ import {
     requires,
     type SlotCheck,
     slotTypeLabel,
+    toolNamed,
 } from '@shared/flow';
 import { estimateBox, type NodeBox, tidyLayout, type XY } from '@shared/layout';
 import type { MonitorFinding, Pass, PassUnderWay } from '@shared/trace';
@@ -230,6 +231,10 @@ function describe(node: FlowNode, subflowName?: string): string {
             return c.skills.length > 0
                 ? `skills: ${c.skills.join(', ')}`
                 : 'No skill assigned — instruction only';
+        case 'tool': {
+            const named = toolNamed(c.tool);
+            return named ? `${named.server}: ${named.tool} · no model${c.output ? ` · → ${c.output}` : ''}` : 'No tool picked yet';
+        }
         case 'create-email': {
             if (!c.template.trim()) return 'No template yet';
             const from = `${c.template.trim()}${c.section.trim() ? ` [${c.section.trim()}]` : ''}`;

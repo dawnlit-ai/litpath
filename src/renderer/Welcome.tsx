@@ -5,6 +5,7 @@ import {
     findInput,
     findTriggers,
     type Flow,
+    type FlowNode,
     inputSlots,
     isSubflow,
     type JsonSchema,
@@ -129,15 +130,15 @@ function ticksOf(flow: Flow): string[] {
     );
 }
 
-/** The MCP servers a flow's nodes take tools of: ticked on the node, or granted by a skill it ticks. */
+/** The MCP servers a flow's nodes take tools of: ticked on the node, granted by a skill it ticks, or called by a Tool. */
 function mcpServersOf(skills: SkillSummary[]): (flow: Flow) => string[] {
+    const toolsOf = ({config}: FlowNode): string[] => {
+        if (config.kind === 'tool') return [config.tool];
+        return config.kind === 'extractor' || config.kind === 'processor' ? nodeTools(config, skills) : [];
+    };
     return (flow) =>
-        flow.nodes.flatMap((node) =>
-            node.config.kind === 'extractor' || node.config.kind === 'processor'
-                ? nodeTools(node.config, skills).flatMap((entry) =>
-                    entry.startsWith('mcp__') ? (entry.slice('mcp__'.length).split('__')[0] || []) : [],
-                )
-                : [],
+        flow.nodes.flatMap(toolsOf).flatMap((entry) =>
+            entry.startsWith('mcp__') ? (entry.slice('mcp__'.length).split('__')[0] || []) : [],
         );
 }
 
@@ -1593,7 +1594,7 @@ export function Welcome(): JSX.Element {
                                         server.type,
                                         server.envKeys.length > 0 ? `env: ${server.envKeys.join(', ')}` : null,
                                         server.headerKeys.length > 0 ? `headers: ${server.headerKeys.join(', ')}` : null,
-                                        users.length > 0 ? `ticked in ${listed(users)}` : 'ticked in no flow',
+                                        users.length > 0 ? `used in ${listed(users)}` : 'used in no flow',
                                     ].filter((part): part is string => part !== null);
                                     const toolsNote = !fetched
                                         ? 'Listing tools…'

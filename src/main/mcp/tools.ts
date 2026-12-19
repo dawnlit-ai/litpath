@@ -146,6 +146,27 @@ rather than a fan-out. The node kinds:
                     once the node doing that is in place. One may also have
                     \`filesAnywhere\`, which still gives its run files
                     anywhere and is flagged until set to false.
+- tool            — calls one tool of one of the workspace's MCP servers,
+                    once, with no model. \`tool\` is its
+                    \`mcp__<server>__<tool>\` and \`args\` ([{name, field}
+                    or {name, value}]) fill its arguments: \`field\` is a
+                    slot or a path into one ("carrier_notice",
+                    "order.row"), given whole and unchanged, lists and
+                    groups too, and \`value\` is the same on every run. A
+                    field that holds nothing is left out of the call.
+                    list_server_tools with the tool's name gives its
+                    inputSchema; copy that schema's \`required\` into
+                    \`requires\`, so an argument left empty is flagged
+                    before a run finds it. Ports: "done" and "error". With
+                    \`output\` set and \`schema\` naming a workspace
+                    schema, the tool's JSON answer fills that slot on
+                    "done". \`summary\` names a text field of the answer
+                    ("why") to show as what the step did. It leaves by
+                    "error" when the tool fails, gives no answer, or
+                    answers with something else than the schema, and never
+                    calls a second time by itself. Pick it over a processor
+                    when the step only hands data on to a tool, and put a
+                    switch after it to act on what came back.
 - create-email    — drafts an email from a template email in the mailbox's
                     Templates folder, \`template\` being its subject and
                     \`section\` the [[SECTION]] it drafts ("" for a
@@ -223,6 +244,7 @@ rather than a fan-out. The node kinds:
 A later node reads a slot by listing it in \`inputs\` (a processor or an
 extractor) or in \`drafts\` (a send, where each slot must be a create-email's
 draft), or by naming one of its fields: in a rule's \`field\` (a switch),
+in an argument's \`field\` (a tool, which can name the whole slot too),
 in a placeholder or in braces in To, Cc or Subject (a create-email), or in
 braces in \`path\` (a move-email);
 get_flow's slotsOnArrival says which slots are sure to reach a node, and its
@@ -1307,13 +1329,20 @@ export function registerAgentTools(server: McpServer, host: AgentHost): void {
         {
             title: 'List an MCP server’s tools',
             description:
-                'The tools one of the MCP servers allowed in the workspace offers, asked of the server itself. A processor or extractor is handed only the tools its `mcpTools` names and its ticked skills’ `allowed-tools` grant — `mcp__<server>__<tool>` for one, `mcp__<server>` for all of a server’s — so this is how to name the few a step needs.',
-            inputSchema: {server: z.string().describe('The server’s name, as get_settings lists it.')},
+                'The tools one of the MCP servers allowed in the workspace offers, asked of the server itself. Name one `tool` to get its inputSchema too, the arguments a tool node’s `args` fill. A processor or extractor is handed only the tools its `mcpTools` names and its ticked skills’ `allowed-tools` grant — `mcp__<server>__<tool>` for one, `mcp__<server>` for all of a server’s — so this is how to name the few a step needs.',
+            inputSchema: {
+                server: z.string().describe('The server’s name, as get_settings lists it.'),
+                tool: z.string().optional().describe('One of its tools, by the name after `mcp__<server>__`: gives that one alone, with its inputSchema.'),
+            },
             annotations: {readOnlyHint: true},
         },
-        async ({server: name}) => {
+        async ({server: name, tool: only}) => {
             const tools = await listServerTools(name);
-            return json(tools.map((t) => ({ref: `mcp__${name}__${t.name}`, description: t.description})));
+            const ref = (tool: string): string => `mcp__${name}__${tool}`;
+            if (only === undefined) return json(tools.map((t) => ({ref: ref(t.name), description: t.description})));
+            const found = tools.find((t) => t.name === only || ref(t.name) === only);
+            if (!found) throw new Error(`${name} offers no tool "${only}". Leave \`tool\` out to list them.`);
+            return json({ref: ref(found.name), description: found.description, inputSchema: found.inputSchema});
         },
     );
 }

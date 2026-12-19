@@ -12,6 +12,7 @@ export type NodeKind =
     | 'switch'
     | 'extractor'
     | 'processor'
+    | 'tool'
     | 'create-email'
     | 'send'
     | 'move-email'
@@ -29,6 +30,7 @@ export const NODE_KINDS: NodeKind[] = [
     'switch',
     'extractor',
     'processor',
+    'tool',
     'create-email',
     'send',
     'move-email',
@@ -270,6 +272,50 @@ export const RETIRED_TOOLS: Record<RetiredTool, { label: string; node: string; k
     move_email: {label: 'Move the email to another folder', node: 'Move email', key: 'allowMoveEmail'},
 };
 
+/**
+ * One argument a Tool node gives its tool: `field` names what an earlier node
+ * filled, or `value` is the same on every run. With neither, it is still to be filled.
+ */
+export interface ToolArgument {
+    /** As the tool names it. */
+    name: string;
+    /**
+     * A slot, or a path into one: `carrier_notice`, `order.row`. Given whole and
+     * unchanged, a list or a group of fields too. Empty for a fixed value.
+     */
+    field: string;
+    /** The fixed value, of whatever type the tool takes. Absent when `field` fills it. */
+    value?: unknown;
+}
+
+/**
+ * Calls one tool of one of the workspace's MCP servers, once, with no model:
+ * the arguments are the ones named here and nothing words them on the way.
+ */
+export interface ToolConfig {
+    /** The tool, spelled as a Processor's ticks are: `mcp__<server>__<tool>`. Empty until one is picked. */
+    tool: string;
+    args: ToolArgument[];
+    /**
+     * The arguments the tool cannot be called without, as it last said, for the
+     * canvas to flag one left empty: the canvas starts no server to ask. A run
+     * asks the tool itself.
+     */
+    requires: string[];
+    /**
+     * The slot later nodes read the tool's result by, filled on Done. Empty fills
+     * nothing, and the result may then be any text.
+     */
+    output: string;
+    /** The workspace schema the result has to match, named as an Extractor's is. Unused while `output` is empty. */
+    schema: JsonSchema;
+    /**
+     * A field of the result, such as `why`, whose text is what the step says it
+     * did, in the runs panel. Empty says only that the tool answered.
+     */
+    summary: string;
+}
+
 /** What a Create email drafts: a reply to the email, or a new email of its own. */
 export type EmailMode = 'reply' | 'new';
 const EMAIL_MODES: EmailMode[] = ['reply', 'new'];
@@ -425,6 +471,7 @@ export type NodeConfig =
     | ({ kind: 'switch' } & SwitchConfig)
     | ({ kind: 'extractor' } & ExtractorConfig)
     | ({ kind: 'processor' } & ProcessorConfig)
+    | ({ kind: 'tool' } & ToolConfig)
     | ({ kind: 'create-email' } & CreateEmailConfig)
     | ({ kind: 'send' } & SendConfig)
     | ({ kind: 'move-email' } & MoveEmailConfig)
@@ -526,6 +573,11 @@ export function outputPorts(node: FlowNode): Port[] {
             return [
                 {id: 'done', label: 'Done', tone: 'flow'},
                 {id: 'review', label: 'Needs review', tone: 'fallback'},
+                {id: 'error', label: 'Error', tone: 'error'},
+            ];
+        case 'tool':
+            return [
+                {id: 'done', label: 'Done', tone: 'flow'},
                 {id: 'error', label: 'Error', tone: 'error'},
             ];
         case 'create-email':
@@ -675,8 +727,8 @@ function usesSchema(schemas: Schemas, schema: JsonSchema, name: string): boolean
 export function nodeSchema(node: FlowNode): JsonSchema | undefined {
     const config = node.config;
     if (config.kind === 'extractor') return config.schema;
-    // A Processor with no output slot fills nothing, so its schema is never used.
-    if (config.kind === 'processor' && config.output) return config.schema;
+    // With no output slot these fill nothing, so their schema is never used.
+    if ((config.kind === 'processor' || config.kind === 'tool') && config.output) return config.schema;
     return undefined;
 }
 
@@ -699,6 +751,7 @@ function editNodeSchema(node: FlowNode, edit: (schema: JsonSchema) => JsonSchema
     switch (config.kind) {
         case 'extractor':
         case 'processor':
+        case 'tool':
             return {...node, config: {...config, schema: edit(config.schema)}};
         case 'subflow.input':
             return {
@@ -843,7 +896,8 @@ export function provides(node: FlowNode, port: string): Slot[] {
                 ? [{name: node.config.output, type: {kind: 'json', schema: node.config.schema}}]
                 : [];
         case 'processor':
-            // Needs review may stop short of the result, so only Done promises it.
+        case 'tool':
+            // Needs review may stop short of the result, and an Error has none, so only Done promises it.
             return port === 'done' && node.config.output
                 ? [{name: node.config.output, type: {kind: 'json', schema: node.config.schema}}]
                 : [];
@@ -913,6 +967,9 @@ export function requires(node: FlowNode): string[] {
             return [EMAIL_SLOT.name, ...node.config.inputs];
         case 'processor':
             return [...(node.config.readEmail ? [EMAIL_SLOT.name] : []), ...node.config.inputs];
+        case 'tool':
+            // Its arguments are all it reads: the tool is given nothing of the email they do not name.
+            return fieldSlots(node.config.args.map((arg) => arg.field));
         case 'create-email':
             return [EMAIL_SLOT.name, ...fieldSlots(createEmailFields(node.config))];
         case 'switch':
@@ -1340,6 +1397,88 @@ function writtenFieldIssues(node: FlowNode, fields: string[], schemas: Schemas, 
     return issues;
 }
 
+// ── Calling a tool ───────────────────────────────────────────────────────
+
+/** The server and the tool `mcp__<server>__<tool>` names, or null when it names no one tool. */
+export function toolNamed(ref: string): { server: string; tool: string } | null {
+    const [, server, tool] = /^mcp__(.+?)__(.+)$/.exec(ref.trim()) ?? [];
+    return server && tool ? {server, tool} : null;
+}
+
+/** Whether something is named to fill an argument: a field, or a fixed value. */
+const isFilled = (arg: ToolArgument): boolean => arg.field.trim() !== '' || arg.value !== undefined;
+
+/**
+ * Why a Tool cannot run whatever reaches it, said as sentences: what the canvas
+ * flags and a run stops on, before its server is started.
+ */
+export function toolProblems(node: FlowNode, config: ToolConfig): string[] {
+    if (!config.tool.trim()) return [`${node.name} has no tool yet: pick one of the workspace’s MCP servers’.`];
+    if (!toolNamed(config.tool)) {
+        return [`${node.name}’s tool, “${config.tool}”, names no one tool: write it as mcp__<server>__<tool>.`];
+    }
+    const problems: string[] = [];
+    for (const [i, arg] of config.args.entries()) {
+        if (!arg.name) problems.push(`${node.name}’s argument ${i + 1} has no name.`);
+        else if (!isFilled(arg)) {
+            problems.push(`${node.name} gives ${arg.name} nothing: name a slot or a field in it, as quote.total, or give it a value.`);
+        } else if (arg.field && !arg.field.split('.').every(Boolean)) {
+            problems.push(`${node.name} fills ${arg.name} from “${arg.field}”, which names no field.`);
+        }
+    }
+    const given = new Set(config.args.map((arg) => arg.name));
+    const missing = config.requires.filter((name) => !given.has(name));
+    if (missing.length > 0) {
+        problems.push(`${node.name} gives its tool no ${missing.join(', no ')}, which it cannot be called without.`);
+    }
+    return problems;
+}
+
+/** What is wrong with the fields a Tool reads and the one it sums up by, said as sentences, given the slots that reach it. */
+function toolFieldIssues(node: FlowNode, config: ToolConfig, schemas: Schemas, held: Available): string[] {
+    const issues: string[] = [];
+    for (const {name, field} of config.args) {
+        if (!field) continue;
+        // A whole slot is given as it is, so only a path into one can be wrong about its schema.
+        if (!field.includes('.') && held.get(field)?.kind !== 'email') continue;
+        const found = ruleField(schemas, held, field);
+        if ('problem' in found) issues.push(`${node.name} fills ${name} from ${field}, but ${found.problem}.`);
+    }
+    if (config.summary && config.output) {
+        const result: Available = new Map([[config.output, {kind: 'json', schema: config.schema}]]);
+        const found = ruleField(schemas, result, `${config.output}.${config.summary}`);
+        if ('problem' in found) {
+            issues.push(`${node.name} sums up by ${config.summary}, but ${found.problem}.`);
+        } else if (isObject(found.schema) && (found.schema.type === 'object' || found.schema.type === 'array')) {
+            issues.push(`${node.name} sums up by ${config.summary}, which is not one value: name a text field.`);
+        }
+    }
+    return issues;
+}
+
+/**
+ * The arguments a Tool gives its tool, filled from the run, each value whole and
+ * unchanged. `empty` are those whose field the run holds nothing at, such as one
+ * an earlier step left out: they are not given at all.
+ */
+export function toolArguments(
+    config: ToolConfig,
+    data: Readonly<Record<string, unknown>>,
+): { args: Record<string, unknown>; empty: ToolArgument[] } {
+    const args: Record<string, unknown> = {};
+    const empty: ToolArgument[] = [];
+    for (const arg of config.args) {
+        const value = arg.field ? valueAt(data, arg.field) : arg.value;
+        if (value === undefined) empty.push(arg);
+        else args[arg.name] = value;
+    }
+    return {args, empty};
+}
+
+/** The text a tool's result holds at `field`, or null when it holds no one value there. */
+export const resultText = (result: unknown, field: string): string | null =>
+    field ? fieldText({result}, `result.${field}`) : null;
+
 // ── Moving ───────────────────────────────────────────────────────────────
 
 /** What a Move email fills its output slot with. */
@@ -1503,6 +1642,28 @@ export function ruleFields(schemas: Schemas, held: Available): { field: string; 
     return found;
 }
 
+/**
+ * Everything in the slots that reach a node which an argument can be filled
+ * from: each slot whole, and each field in it, lists and groups of fields too.
+ */
+export function argumentFields(schemas: Schemas, held: Available): string[] {
+    const found: string[] = [];
+    const walk = (schema: unknown, path: string, depth: number): void => {
+        found.push(path);
+        if (!isObject(schema) || opaque(schema) || depth > 5 || !isObject(schema.properties)) return;
+        for (const [name, field] of Object.entries(schema.properties)) walk(field, `${path}.${name}`, depth + 1);
+    };
+    for (const [slot, type] of held) {
+        if (type.kind !== 'json') continue;
+        try {
+            walk(resolveSchema(schemas, type.schema), slot, 0);
+        } catch {
+            found.push(slot);
+        }
+    }
+    return found;
+}
+
 /** Slot name → its type, as guaranteed on arrival at a node. */
 export type Available = Map<string, SlotType>;
 
@@ -1613,6 +1774,9 @@ function checkFlow(flow: Flow, schemas: Schemas, flows: readonly Flow[] | undefi
             );
         }
         if (node.config.kind === 'send') errors.push(...sendIssues(node, node.config, held));
+        if (node.config.kind === 'tool') {
+            errors.push(...toolProblems(node, node.config), ...toolFieldIssues(node, node.config, schemas, held));
+        }
         if (node.config.kind === 'processor') {
             for (const tool of node.config.retiredTools ?? []) {
                 const {label, node: instead} = RETIRED_TOOLS[tool];
@@ -2056,6 +2220,8 @@ export function defaultConfig(kind: NodeKind, offered?: readonly OfferedModel[] 
                 allowShell: false,
                 mcpTools: [],
             };
+        case 'tool':
+            return {kind, tool: '', args: [], requires: [], output: '', schema: {}, summary: ''};
         case 'create-email':
             return {
                 kind,
@@ -2099,6 +2265,8 @@ function defaultNodeName(kind: NodeKind): string {
             return 'Extract';
         case 'processor':
             return 'Process';
+        case 'tool':
+            return 'Tool';
         case 'create-email':
             return 'Create email';
         case 'send':
@@ -2143,6 +2311,11 @@ export const NODE_KIND_META: Record<NodeKind, { label: string; blurb: string; to
         label: 'Processor',
         blurb: 'Runs Claude with the skills you assign, scoped to this email.',
         token: 'processor',
+    },
+    tool: {
+        label: 'Tool',
+        blurb: 'Calls one tool of an MCP server, once, with what earlier nodes filled. Runs no model.',
+        token: 'tool',
     },
     'create-email': {
         label: 'Create email',
@@ -2419,6 +2592,25 @@ function parseConfig(kind: NodeKind, raw: unknown): NodeConfig {
                 mcpTools: strings(from.mcpTools, base.mcpTools),
                 ...(anywhere ? {filesAnywhere: true as const} : {}),
                 ...(retired.length > 0 ? {retiredTools: retired} : {}),
+            };
+        }
+        case 'tool': {
+            const taken = new Set<string>();
+            return {
+                ...base,
+                tool: str(from.tool, base.tool).trim(),
+                // Each name once: a call takes one value for it, and the first is kept.
+                args: (Array.isArray(from.args) ? from.args : []).filter(isObject).flatMap((arg): ToolArgument[] => {
+                    const name = str(arg.name, '').trim();
+                    const field = str(arg.field, '').trim();
+                    if (name && taken.has(name)) return [];
+                    taken.add(name);
+                    return [{name, field, ...(!field && arg.value !== undefined ? {value: arg.value} : {})}];
+                }),
+                requires: [...new Set(strings(from.requires, base.requires))],
+                output: outputName(from.output, ''),
+                schema: schemaOf(from.schema),
+                summary: str(from.summary, base.summary).trim(),
             };
         }
         case 'create-email':

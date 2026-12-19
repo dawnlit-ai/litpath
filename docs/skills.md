@@ -49,7 +49,8 @@ A Processor or Extractor is handed only the server tools [its ticked skills gran
 ticked under *Tools from MCP servers*, in its [Access](flows.md#the-nodes) — one by one, or *All* of a server's — and a
 server with neither is not started
 for its run. So a step that reads mail from outside, and needs a record lookup, holds that lookup and not the same
-server's tool that sends mail.
+server's tool that sends mail. A [Tool](flows.md#calling-a-tool) step names the one tool it calls, and no model is handed
+any.
 
 Servers come from the workspace, like its flows, skills and schemas, so a flow is handed the same ones on every
 computer it is opened on. LitPath reads `.mcp.json` (Claude Code), `.vscode/mcp.json`, `.cursor/mcp.json` and

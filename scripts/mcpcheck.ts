@@ -2168,6 +2168,203 @@ async function main(): Promise<void> {
         JSON.stringify(parsedFolders),
     );
 
+    // A Tool node: one call to one tool of a workspace server, with no model. The
+    // server here is a script that logs each call it gets, so a second would show.
+    const mcpFile = join(root, '.mcp.json');
+    const mcpBefore = readFileSync(mcpFile, 'utf8');
+    const callLog = join(root, 'desk-calls.log');
+    writeFileSync(join(root, 'desk.mjs'), `
+import { appendFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+const open = {type: 'object', properties: {}};
+const tools = [
+    {name: 'echo', description: 'Gives back what it got.', inputSchema: {type: 'object', properties: {
+        notice: {type: 'object', description: 'The notice, whole.'}, kind: {type: 'string'}, row: {type: 'integer'},
+        loud: {type: 'boolean'}}, required: ['notice', 'row']}},
+    {name: 'structured', inputSchema: open}, {name: 'words', inputSchema: open}, {name: 'fails', inputSchema: open},
+    {name: 'dies', inputSchema: open}, {name: 'hangs', inputSchema: open}, {name: 'refuses', inputSchema: open},
+];
+const send = (message) => process.stdout.write(JSON.stringify({jsonrpc: '2.0', ...message}) + '\\n');
+createInterface({input: process.stdin}).on('line', (line) => {
+    const {id, method, params} = JSON.parse(line);
+    if (method === 'initialize') send({id, result: {protocolVersion: params.protocolVersion, capabilities: {tools: {}}, serverInfo: {name: 'desk', version: '1'}}});
+    // Two pages, so a tool past the first is found.
+    if (method === 'tools/list') send({id, result: params?.cursor ? {tools: tools.slice(3)} : {tools: tools.slice(0, 3), nextCursor: 'more'}});
+    if (method !== 'tools/call') return;
+    appendFileSync('desk-calls.log', params.name + '\\n');
+    const text = (value, more) => send({id, result: {content: [{type: 'text', text: value}], ...more}});
+    if (params.name === 'echo') text(JSON.stringify({why: 'Got row ' + params.arguments.row, got: params.arguments}));
+    if (params.name === 'structured') text('in words', {structuredContent: {why: 'As data', got: {}}});
+    if (params.name === 'words') text('Orders Info updated');
+    if (params.name === 'fails') text('the workbook is locked', {isError: true});
+    if (params.name === 'refuses') send({id, error: {code: -32602, message: 'no such row'}});
+    if (params.name === 'dies') process.exit(1);
+});
+`);
+    writeFileSync(mcpFile, JSON.stringify({
+        mcpServers: {...(JSON.parse(mcpBefore) as { mcpServers: object }).mcpServers, desk: {command: 'node', args: ['desk.mjs']}},
+    }));
+    const callsMade = (): string[] => (existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean) : []);
+    await call('set_schema', {
+        name: 'Answer',
+        schema: {type: 'object', properties: {why: {type: 'string'}, got: {type: 'object'}}, required: ['why', 'got']},
+    });
+
+    const toolAdded = await addNode('tool');
+    const teller = toolAdded.id;
+    check(
+        'a new tool node has done and error ports, and starts with no tool, arguments or output slot',
+        toolAdded.text.includes('"port": "done"') && toolAdded.text.includes('"port": "error"') &&
+        toolAdded.text.includes('"tool": ""') && toolAdded.text.includes('"args": []') && toolAdded.text.includes('"output": ""'),
+    );
+    await wire(mover, 'error', teller);
+    const tell = (config: Record<string, unknown>) => call('update_node', {flowId: thanks, nodeId: teller, config});
+    check('a tool node with no tool is flagged', flaggedWith(await issuesOf(teller), 'error', 'has no tool yet'));
+    await tell({tool: 'mcp__desk'});
+    check('one naming a whole server is flagged', flaggedWith(await issuesOf(teller), 'error', 'names no one tool'));
+    await tell({
+        tool: 'mcp__desk__echo',
+        requires: ['notice', 'row'],
+        args: [
+            {name: 'notice', field: 'email'},
+            {name: 'kind', field: 'verdict.nope'},
+            {name: 'loud'},
+            {name: 'extra', field: 'order.id'},
+        ],
+    });
+    const toolFlagged = await issuesOf(teller);
+    check('a required argument left out is flagged', flaggedWith(toolFlagged, 'error', 'gives its tool no row'));
+    check('an argument filled from nothing is flagged', flaggedWith(toolFlagged, 'error', 'gives loud nothing'));
+    check('the email given as an argument is flagged', flaggedWith(toolFlagged, 'error', 'fills notice from email, but the email itself'));
+    check('a field the slot’s schema lacks is flagged on an argument',
+        flaggedWith(toolFlagged, 'error', 'fills kind from verdict.nope, but Verdict has no field nope'));
+    check('a slot not every path fills is flagged as any read is on a tool node',
+        flaggedWith(toolFlagged, 'error', 'reads "order", but not every path here fills it'));
+    const echoArgs = [
+        {name: 'notice', field: 'verdict'},
+        {name: 'kind', field: 'verdict.answering.kind'},
+        {name: 'row', value: 7},
+        {name: 'loud', value: false},
+    ];
+    await tell({args: echoArgs, output: 'answer', schema: {$ref: '#/schemas/Answer'}, summary: 'nope'});
+    check('a summary field the answer’s schema lacks is flagged',
+        flaggedWith(await issuesOf(teller), 'error', 'sums up by nope, but Answer has no field nope'));
+    await tell({summary: 'got'});
+    check('and one that is a group', flaggedWith(await issuesOf(teller), 'error', 'sums up by got, which is not one value'));
+    await tell({summary: 'why'});
+    check('a tool node given a whole slot, a field and fixed values is not flagged', (await issuesOf(teller)).length === 0);
+
+    const tellerNode = saved(teller);
+    if (tellerNode?.config.kind === 'tool') {
+        const base = tellerNode.config;
+        check('fixed values keep their types in the flow file, and a field has none',
+            JSON.stringify(base.args) === JSON.stringify([
+                {name: 'notice', field: 'verdict'}, {name: 'kind', field: 'verdict.answering.kind'},
+                {name: 'row', field: '', value: 7}, {name: 'loud', field: '', value: false},
+            ]), JSON.stringify(base.args));
+        const useTool = async (config: Partial<typeof base>, signal = new AbortController().signal, slots = verdict('quote', true)) => {
+            const events: { type: string; label: string; detail?: string }[] = [];
+            const outcome = await executeNode({
+                runId: 'check-run',
+                flowId: thanks,
+                nodeKey: teller,
+                node: {...tellerNode, config: {...base, ...config}},
+                schemas: {Answer: {type: 'object', properties: {why: {type: 'string'}, got: {type: 'object'}}, required: ['why', 'got']}},
+                email: answered,
+                trigger: 'poll',
+                data: slots,
+                scratchDir: join(data, 'node-check'),
+                signal,
+                onEvent: (event) => events.push(event),
+                onLive: () => {
+                },
+            });
+            return {outcome, events};
+        };
+        const simple = (name: string) => ({tool: `mcp__desk__${name}`, args: [], requires: []});
+
+        const unallowed = await useTool({});
+        check('a tool of a server not allowed leaves by error, starting nothing',
+            unallowed.outcome.outPort === 'error' && unallowed.outcome.error?.includes('has not been allowed') === true &&
+            callsMade().length === 0, unallowed.outcome.error);
+        setServerTrust('desk', true);
+
+        const told = await useTool({});
+        check('a tool gets a whole slot, a field and fixed values unchanged, and its answer fills the slot',
+            told.outcome.outPort === 'done' && JSON.stringify(told.outcome.provided?.answer) === JSON.stringify({
+                why: 'Got row 7',
+                got: {notice: verdict('quote', true).verdict, kind: 'request', row: 7, loud: false},
+            }), JSON.stringify(told.outcome));
+        check('it says what the named field of the answer says', told.outcome.summary === 'Got row 7');
+        check('the trace holds the call and the answer',
+            told.events.map((e) => e.type).join(',') === 'tool-call,tool-result' && told.events[0]?.detail?.includes('"row": 7') === true);
+        check('and it was called once', callsMade().join(',') === 'echo');
+
+        const sparse = await useTool({args: [...echoArgs.map((a) => ({field: '', ...a})), {name: 'extra', field: 'verdict.gone'}]});
+        check('a field that holds nothing is left out of the call, and said so',
+            sparse.outcome.outPort === 'done' && sparse.events[0]?.label === 'Left out extra' &&
+            !JSON.stringify(sparse.outcome.provided).includes('extra'));
+        const before = callsMade().length;
+        const lacking = await useTool({args: [{name: 'notice', field: 'verdict'}, {name: 'row', field: 'verdict.gone'}]});
+        check('a required argument the run holds nothing for stops it before the call',
+            lacking.outcome.outPort === 'error' && lacking.outcome.error?.includes('cannot be called without row') === true &&
+            callsMade().length === before, lacking.outcome.error);
+        const unasked = await useTool({args: [], requires: []});
+        check('so does one the node never knew was required',
+            unasked.outcome.error?.includes('cannot be called without notice, row') === true && callsMade().length === before);
+        const unknown = await useTool(simple('nothing'));
+        check('a tool the server does not offer leaves by error',
+            unknown.outcome.error?.includes('offers no tool called nothing') === true, unknown.outcome.error);
+
+        check('structured content is taken before the text',
+            (await useTool(simple('structured'))).outcome.summary === 'As data');
+        const failedCall = await useTool(simple('fails'));
+        check('a tool that answers with an error leaves by error, saying it',
+            failedCall.outcome.outPort === 'error' && failedCall.outcome.error === 'fails failed: the workbook is locked' &&
+            !failedCall.outcome.provided);
+        const wordy = await useTool(simple('words'));
+        check('words where data is due leave by error, saying the tool ran',
+            wordy.outcome.outPort === 'error' && wordy.outcome.error?.startsWith('words ran, but answered in words') === true);
+        const wordyAlone = await useTool({...simple('words'), output: '', summary: ''});
+        check('and are fine where no slot is filled',
+            wordyAlone.outcome.outPort === 'done' && wordyAlone.outcome.summary === 'words answered' && !wordyAlone.outcome.provided);
+        const offShape = await useTool({...simple('structured'), schema: {$ref: '#/schemas/Other'}});
+        check('a schema the workspace lacks stops it before the call', offShape.outcome.outPort === 'error');
+        const refusedCall = await useTool(simple('refuses'));
+        check('a call the server refuses says so, and not that it may have been done',
+            refusedCall.outcome.error?.includes('refused the call') === true && !refusedCall.outcome.error.includes('may still'),
+            refusedCall.outcome.error);
+        const died = await useTool(simple('dies'));
+        check('a server lost during the call says the work may still have been done, and is not called again',
+            died.outcome.outPort === 'error' && died.outcome.error?.includes('may still have been done') === true &&
+            callsMade().filter((name) => name === 'dies').length === 1, died.outcome.error);
+        const stop = new AbortController();
+        const hanging = useTool(simple('hangs'), stop.signal);
+        // Cancelled once the server has the call, not before.
+        for (let i = 0; i < 200 && !callsMade().includes('hangs'); i++) await new Promise((r) => setTimeout(r, 50));
+        stop.abort();
+        check('cancelling the run lets go of a call under way',
+            (await hanging).outcome.outPort === 'error' && callsMade().includes('hangs'));
+    } else {
+        check('a tool gets a whole slot, a field and fixed values unchanged, and its answer fills the slot', false,
+            'the tool node was not saved');
+    }
+    const echoTool = await call('list_server_tools', {server: 'desk', tool: 'echo'});
+    check('list_server_tools gives one tool’s arguments when it is named',
+        echoTool.includes('"ref": "mcp__desk__echo"') && echoTool.includes('"required"'));
+    check('and a server’s tools past its first page, without them',
+        (await call('list_server_tools', {server: 'desk'})).includes('mcp__desk__hangs') &&
+        !(await call('list_server_tools', {server: 'desk'})).includes('inputSchema'));
+    const handTool = parseFlow({nodes: [{id: 't', kind: 'tool', config: {
+        tool: ' mcp__desk__echo ', args: [{name: 'a', value: 1}, {name: 'a', value: 2}, 'b', {name: 'c', field: 'x.y', value: 3}], output: 'email',
+    }}]}, 'hand', 'Hand').nodes[0]?.config;
+    check('a hand-written tool node keeps each argument once, a field over a value, and no slot it cannot have',
+        handTool?.kind === 'tool' && handTool.tool === 'mcp__desk__echo' && handTool.output === '' &&
+        JSON.stringify(handTool.args) === '[{"name":"a","field":"","value":1},{"name":"c","field":"x.y"}]');
+    await call('remove_node', {flowId: thanks, nodeId: teller});
+    await call('delete_schema', {name: 'Answer'});
+    writeFileSync(mcpFile, mcpBefore);
+
     // A flow file written by hand: routes keep their ids, a repeat gets a new one,
     // and a list left empty stays empty.
     const handWritten = parseFlow(

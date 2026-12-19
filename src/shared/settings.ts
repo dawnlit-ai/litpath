@@ -12,6 +12,8 @@ export type McpTransport = 'stdio' | 'http' | 'sse';
 export interface McpServerTool {
     name: string;
     description: string;
+    /** The JSON schema of the arguments it takes. */
+    inputSchema: Record<string, unknown>;
 }
 
 /**

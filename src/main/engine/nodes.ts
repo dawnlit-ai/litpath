@@ -26,6 +26,7 @@ import {
     outputPorts,
     type ProcessorConfig,
     resolveNode,
+    resultText,
     type ReturnConfig,
     type Schemas,
     type SendConfig,
@@ -39,15 +40,20 @@ import {
     type SwitchConfig,
     type SwitchOutcome,
     type TerminalConfig,
+    toolArguments,
+    type ToolConfig,
+    toolNamed,
+    toolProblems,
     UNMATCHED_PORT,
 } from '@shared/flow';
 import { findFolder, type FolderSetting, nodeTools } from '@shared/settings';
-import { type EmailEnvelope, emailHeader, type LiveText, now, type TraceEvent } from '@shared/trace';
+import { type EmailEnvelope, emailHeader, type LiveText, now, type TraceEvent, truncate } from '@shared/trace';
 import { errorMessage, isObject } from '@shared/util';
 import type { AgentMcpServer, AgentRunRequest } from '../agents';
 import type { ChoiceQuestion } from '../agents/decision';
 import { agents } from '../agentHost';
 import { createEmailToolServer, EMAIL_SERVER_NAME, emailToolNames, REPEATABLE_EMAIL_TOOLS } from '../tools/emailTools';
+import { callServerTool } from '../tools/serverTools';
 import { requireServer, usableServers } from '../store/mcpStore';
 import { findNewEmail, findReply, recordReply, repliedEmail, type ReplyRecord } from '../store/replyStore';
 import { findSend, recordSend } from '../store/sendStore';
@@ -703,6 +709,90 @@ async function runProcessor(ctx: NodeContext, config: ProcessorConfig): Promise<
     return {outPort, summary, provided: {[config.output]: answer.data}};
 }
 
+// ── Tool ─────────────────────────────────────────────────────────────────
+// No model: the node names the tool and what fills each argument, and the
+// tool's answer is the result. It is called once, and never again by itself.
+
+/** How much of a call's arguments, and of its answer, the trace keeps: there is no prompt to show them otherwise. */
+const CALL_DETAIL_CHARS = 20_000;
+
+/** A tool's answer as data: what it gave as structured content, or its text read as JSON. Undefined when that is not JSON. */
+function resultData(structured: unknown, text: string): unknown {
+    if (structured !== undefined) return structured;
+    try {
+        return JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+}
+
+async function runTool(ctx: NodeContext, config: ToolConfig): Promise<NodeOutcome> {
+    const failed = (message: string): NodeOutcome => ({outPort: 'error', summary: message, error: message});
+    const [problem] = toolProblems(ctx.node, config);
+    if (problem) return failed(problem);
+    const named = toolNamed(config.tool);
+    if (!named) return failed(`${ctx.node.name} names no tool.`);
+
+    // Built before the call, so a bad schema is found while nothing has been done.
+    let validator: z.ZodType | undefined;
+    if (config.output) {
+        try {
+            validator = z.fromJSONSchema(config.schema as Parameters<typeof z.fromJSONSchema>[0]);
+        } catch (e) {
+            return failed(`The schema of ${config.output} cannot be used: ${errorMessage(e)}`);
+        }
+    }
+
+    const {args, empty} = toolArguments(config, ctx.data);
+    if (empty.length > 0) {
+        ctx.onEvent({
+            at: now(),
+            type: 'note',
+            label: `Left out ${empty.map((arg) => arg.name).join(', ')}`,
+            detail: empty.map((arg) => `${arg.field} holds nothing on this run, so ${arg.name} is not given.`).join('\n'),
+        });
+    }
+
+    let result: Awaited<ReturnType<typeof callServerTool>>;
+    try {
+        result = await callServerTool(named.server, named.tool, args, {
+            signal: ctx.signal,
+            onCall: () => ctx.onEvent({
+                at: now(),
+                type: 'tool-call',
+                label: config.tool,
+                detail: truncate(JSON.stringify(args, null, 2), CALL_DETAIL_CHARS),
+            }),
+        });
+    } catch (e) {
+        return failed(errorMessage(e));
+    }
+
+    const text = result.content.map((part) => (part.type === 'text' ? part.text : `[${part.type}]`)).join('\n').trim();
+    const data = resultData(result.structuredContent, text);
+    ctx.onEvent({
+        at: now(),
+        type: result.isError ? 'error' : 'tool-result',
+        label: config.tool,
+        detail: truncate(text || JSON.stringify(data, null, 2) || '(nothing)', CALL_DETAIL_CHARS),
+    });
+    if (result.isError) return failed(`${named.tool} failed: ${text || 'it did not say why'}`);
+
+    const summary = resultText(data, config.summary)?.trim() || `${named.tool} answered`;
+    if (!validator) return {outPort: 'done', summary};
+
+    // It has been called by now, whatever its answer is worth, so say both.
+    if (data === undefined) {
+        return failed(`${named.tool} ran, but answered in words rather than the data ${config.output} holds: ${truncate(text || 'nothing', 300)}`);
+    }
+    const checked = validator.safeParse(data);
+    if (!checked.success) {
+        const problems = checked.error.issues.map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join('; ');
+        return failed(`${named.tool} ran, but its answer does not match ${config.output}’s schema: ${problems}`);
+    }
+    return {outPort: 'done', summary, provided: {[config.output]: data}};
+}
+
 // ── Create email ─────────────────────────────────────────────────────────
 // No model: Outlook fills the template, and the draft waits in Drafts for a
 // person, or for a Send later in the run. Nothing here sends.
@@ -1165,6 +1255,8 @@ export async function executeNode(ctx: NodeContext): Promise<NodeOutcome> {
             return runExtractor(ctx, config);
         case 'processor':
             return runProcessor(ctx, config);
+        case 'tool':
+            return runTool(ctx, config);
         case 'create-email':
             return runCreateEmail(ctx, config);
         case 'send':

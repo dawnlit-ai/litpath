@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from 'react';
 import { Fragment, useEffect, useState } from 'react';
 import {
+    argumentFields,
     type Available,
     type CategorizerConfig,
     type CreateEmailConfig,
@@ -54,6 +55,9 @@ import {
     type SwitchRule,
     takesJev,
     type TerminalConfig,
+    type ToolArgument,
+    type ToolConfig,
+    toolNamed,
     type TriggerConfig,
 } from '@shared/flow';
 import type { InboxFolderOption } from '@shared/ipc';
@@ -68,7 +72,7 @@ import {
     nodeTools,
     skillGrants,
 } from '@shared/settings';
-import { together } from '@shared/util';
+import { isObject, together } from '@shared/util';
 import { FolderTree } from './FolderTree';
 import { MailboxFolderPicker } from './MailboxFolderPicker';
 import {
@@ -1210,24 +1214,18 @@ interface ServerListing {
     error: string | null;
 }
 
+const missingValues = (entry: McpServerEntry): McpVariable[] => entry.variables.filter((v) => v.source === 'missing');
+
+/** Allowed, and with every value it looks up to be had. */
+const startable = (entry: McpServerEntry): boolean => entry.state === 'allowed' && missingValues(entry).length === 0;
+
 /**
- * The tools a node takes from the workspace's MCP servers, ticked one by one:
- * the run is handed those and no others. Each allowed server is asked for its
- * list only while such a node is open here; one that has not been allowed yet
- * waits on its button first, and one missing a value it looks up waits on that.
+ * The workspace's MCP servers, each allowed one asked for its tools, kept up to
+ * date as its files and what is allowed change. Null until they are read.
  */
-function McpToolsField({config, patch, grants}: Edits<{ mcpTools: string[] }> & {
-    grants: SkillToolGrants
-}): JSX.Element {
+function useServerListings(): { servers: ServerListing[] | null; unreadable: McpListing['unreadable'] } {
     const [servers, setServers] = useState<ServerListing[] | null>(null);
     const [unreadable, setUnreadable] = useState<McpListing['unreadable']>([]);
-    /** Why allowing a server, or setting a value for one, failed: this window has no banner to say it in. */
-    const [trustError, setTrustError] = useState<string | null>(null);
-    const [query, setQuery] = useState('');
-    const [setting, setSetting] = useState<{ server: string; variable: McpVariable } | null>(null);
-    const missing = (entry: McpServerEntry): McpVariable[] => entry.variables.filter((v) => v.source === 'missing');
-    /** Allowed, and with every value it looks up to be had. */
-    const startable = (entry: McpServerEntry): boolean => entry.state === 'allowed' && missing(entry).length === 0;
 
     useEffect(() => {
         let cancelled = false;
@@ -1244,7 +1242,7 @@ function McpToolsField({config, patch, grants}: Edits<{ mcpTools: string[] }> & 
             setUnreadable(listing.unreadable);
             setServers(shown.map((entry) => ({entry, tools: null, error: null})));
             for (const entry of shown) {
-                if (entry.state !== 'allowed' || entry.variables.some((v) => v.source === 'missing')) continue;
+                if (!startable(entry)) continue;
                 window.api.mcp.serverTools(entry.name).then(
                     (tools) => update(entry.name, {tools}),
                     (e: Error) => update(entry.name, {error: e.message}),
@@ -1265,6 +1263,24 @@ function McpToolsField({config, patch, grants}: Edits<{ mcpTools: string[] }> & 
             window.removeEventListener('focus', refresh);
         };
     }, []);
+
+    return {servers, unreadable};
+}
+
+/**
+ * The tools a node takes from the workspace's MCP servers, ticked one by one:
+ * the run is handed those and no others. Each allowed server is asked for its
+ * list only while such a node is open here; one that has not been allowed yet
+ * waits on its button first, and one missing a value it looks up waits on that.
+ */
+function McpToolsField({config, patch, grants}: Edits<{ mcpTools: string[] }> & {
+    grants: SkillToolGrants
+}): JSX.Element {
+    const {servers, unreadable} = useServerListings();
+    /** Why allowing a server, or setting a value for one, failed: this window has no banner to say it in. */
+    const [trustError, setTrustError] = useState<string | null>(null);
+    const [query, setQuery] = useState('');
+    const [setting, setSetting] = useState<{ server: string; variable: McpVariable } | null>(null);
 
     // The listing comes back through workspaceChanged, as it does to every window.
     const trust = (name: string): void => {
@@ -1379,10 +1395,10 @@ function McpToolsField({config, patch, grants}: Edits<{ mcpTools: string[] }> & 
                                 <>
                                     From <code>{from}</code>: {entry.problem}
                                 </>
-                            ) : missing(entry).length > 0 ? (
+                            ) : missingValues(entry).length > 0 ? (
                                 <>
                                     Needs a value for{' '}
-                                    {missing(entry).map((variable, i) => (
+                                    {missingValues(entry).map((variable, i) => (
                                         <Fragment key={variable.name}>
                                             {i > 0 && ', '}
                                             <code>{variable.name}</code>{' '}
@@ -1871,6 +1887,330 @@ function PlaceholderTable({nodeId, placeholders, onChange, available, schemas}: 
             <button className="add" onClick={() => onChange([...placeholders, {name: '', field: ''}])}>
                 + Add placeholder
             </button>
+        </>
+    );
+}
+
+/** What an argument's schema says it takes, in a word; '' when it does not say. */
+function argumentType(schema: unknown): string {
+    if (!isObject(schema)) return '';
+    if (Array.isArray(schema.enum)) return 'choice';
+    return typeof schema.type === 'string' ? schema.type : '';
+}
+
+/**
+ * A fixed value as it is typed, read as the type the argument takes: text as
+ * written, a number, or JSON for a list, a group or a type the tool leaves open.
+ * Undefined while what is typed is not one yet.
+ */
+function typedValue(text: string, type: string): unknown {
+    if (type === 'string' || type === 'choice') return text;
+    if (!text.trim()) return undefined;
+    if (type === 'number' || type === 'integer') {
+        const value = Number(text);
+        return Number.isFinite(value) && (type === 'number' || Number.isInteger(value)) ? value : undefined;
+    }
+    try {
+        return JSON.parse(text) as unknown;
+    } catch {
+        return undefined;
+    }
+}
+
+/** The box for an argument's fixed value: a list to pick from where the tool names the choices, else typed. */
+function FixedValue({label, schema, value, onChange}: {
+    label: string;
+    schema: unknown;
+    value: unknown;
+    onChange(value: unknown): void;
+}): JSX.Element {
+    const type = argumentType(schema);
+    const choices: unknown[] = type === 'boolean'
+        ? [true, false]
+        : isObject(schema) && Array.isArray(schema.enum) ? schema.enum : [];
+    // A draft, so a half-typed number or list stays in the box while it is not one yet.
+    const [draft, setDraft] = useState(typeof value === 'string' && (type === 'string' || type === 'choice')
+        ? value
+        : value === undefined ? '' : JSON.stringify(value));
+    if (choices.length > 0) {
+        const at = choices.findIndex((choice) => choice === value);
+        return (
+            <select aria-label={label} value={at} onChange={(e) => onChange(choices[Number(e.target.value)])}>
+                {at < 0 && <option value={-1}>Pick a value…</option>}
+                {choices.map((choice, i) => (
+                    <option key={i} value={i}>
+                        {String(choice)}
+                    </option>
+                ))}
+            </select>
+        );
+    }
+    return (
+        <input
+            value={draft}
+            placeholder={type === 'string' ? 'text' : type === 'number' || type === 'integer' ? 'number' : 'JSON'}
+            aria-label={label}
+            spellCheck={false}
+            onChange={(e) => {
+                setDraft(e.target.value);
+                onChange(typedValue(e.target.value, type));
+            }}
+        />
+    );
+}
+
+/**
+ * One argument of the tool: filled from a field an earlier node filled, given a
+ * fixed value, or left out. `schema` is undefined for one the tool does not take.
+ */
+function ArgumentRow({name, arg, schema, needed, known, fieldList, onChange}: {
+    name: string;
+    arg: ToolArgument | undefined;
+    schema: unknown;
+    needed: boolean;
+    /** Whether the tool has been asked, so that one it does not list is one it does not take. */
+    known: boolean;
+    fieldList: string;
+    onChange(arg: ToolArgument | null): void;
+}): JSX.Element {
+    // Kept here as well: a value box with nothing readable in it yet leaves the argument with no value.
+    const [fixed, setFixed] = useState(arg !== undefined && !arg.field && arg.value !== undefined);
+    const from = arg === undefined ? 'none' : fixed ? 'value' : 'field';
+    const about = isObject(schema) && typeof schema.description === 'string' ? schema.description : undefined;
+    const type = argumentType(schema);
+    const stray = known && schema === undefined;
+    return (
+        <div className="card">
+            <Legend
+                label={[name, type, needed ? 'needed' : ''].filter(Boolean).join(' · ')}
+                info={about}
+                hint={stray ? 'The tool takes no argument of this name: leave it out.' : undefined}
+            />
+            <div className="row">
+                <select
+                    className="fixed"
+                    aria-label={`${name}: filled from`}
+                    value={from}
+                    onChange={(e) => {
+                        setFixed(e.target.value === 'value');
+                        if (e.target.value === 'none') onChange(null);
+                        else if (e.target.value === 'field') onChange({name, field: ''});
+                        else onChange({name, field: '', ...(type === 'string' ? {value: ''} : {})});
+                    }}
+                >
+                    <option value="none">{needed ? 'Not filled yet' : 'Left out'}</option>
+                    <option value="field">From a field</option>
+                    <option value="value">Always</option>
+                </select>
+                {arg && from === 'field' && (
+                    <input
+                        value={arg.field}
+                        list={fieldList}
+                        placeholder="slot or slot.field"
+                        aria-label={`${name}: field`}
+                        spellCheck={false}
+                        onChange={(e) => onChange({name, field: e.target.value.trim()})}
+                    />
+                )}
+                {arg && from === 'value' && (
+                    <FixedValue
+                        label={`${name}: value`}
+                        schema={schema}
+                        value={arg.value}
+                        onChange={(value) => onChange({name, field: '', ...(value === undefined ? {} : {value})})}
+                    />
+                )}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * The tool a Tool node calls, what fills each of its arguments, and the slot its
+ * answer goes in. The tool itself says which arguments it takes, so its server
+ * is asked while the node is open here.
+ */
+function ToolFields({
+                        nodeId,
+                        config,
+                        patch,
+                        available,
+                        shelf,
+                    }: Edits<ToolConfig> & SchemaProps & {
+    nodeId: string;
+    available: Available | undefined;
+}): JSX.Element {
+    const {servers, unreadable} = useServerListings();
+    const [trustError, setTrustError] = useState<string | null>(null);
+    const refOf = (server: string, tool: string): string => `mcp__${server}__${tool}`;
+    const find = (ref: string): McpServerTool | undefined =>
+        servers?.flatMap(({entry, tools}) => (tools ?? []).filter((t) => refOf(entry.name, t.name) === ref))[0];
+    const requiredOf = (tool: McpServerTool): string[] =>
+        Array.isArray(tool.inputSchema.required) ? tool.inputSchema.required.filter((n) => typeof n === 'string') : [];
+
+    const named = toolNamed(config.tool);
+    const tool = find(config.tool);
+    const takes = tool && isObject(tool.inputSchema.properties) ? tool.inputSchema.properties : {};
+    // The tool's own word on it where it has been asked, else what it last said.
+    const requires = tool ? requiredOf(tool) : config.requires;
+    const names = [...new Set([...requires, ...Object.keys(takes), ...config.args.map((arg) => arg.name)])].filter(Boolean);
+    const fieldList = `argument-fields-${nodeId}`;
+    const home = servers?.find(({entry}) => entry.name === named?.server);
+    const asking = servers === null || servers.some(({entry, tools, error}) => startable(entry) && !tools && !error);
+
+    const pick = (ref: string): void => {
+        const next = find(ref);
+        if (!next) return;
+        const fields = isObject(next.inputSchema.properties) ? next.inputSchema.properties : {};
+        patch({
+            tool: ref,
+            requires: requiredOf(next),
+            // What fills an argument the new tool takes by the same name still may.
+            args: config.args.filter((arg) => Object.hasOwn(fields, arg.name)),
+        });
+    };
+    const fill = (name: string, arg: ToolArgument | null): void => {
+        const at = config.args.findIndex((a) => a.name === name);
+        const args = arg === null
+            ? config.args.filter((a) => a.name !== name)
+            : at < 0 ? [...config.args, arg] : config.args.map((a, i) => (i === at ? arg : a));
+        patch({args, requires});
+    };
+    const allow = (name: string): void => {
+        setTrustError(null);
+        window.api.mcp.trustServer(name, true).catch((e: Error) => setTrustError(e.message));
+    };
+    const given = config.args.map((arg) => arg.name).filter(Boolean);
+
+    return (
+        <>
+            <Section
+                title="Tool"
+                summary={named ? `${named.server}: ${named.tool}` : 'none yet'}
+                info="One tool of one of the workspace’s MCP servers. The step calls it once, with no model, and never a second time by itself: a call whose answer was lost may still have done its work. It leaves by Error when the server cannot start, the tool fails, or it gives no answer."
+            >
+                <select aria-label="Tool" value={config.tool} onChange={(e) => pick(e.target.value)}>
+                    {!tool && (
+                        <option value={config.tool} disabled>
+                            {named ? `${named.server}: ${named.tool}` : asking ? 'Asking the servers…' : 'Pick a tool…'}
+                        </option>
+                    )}
+                    {servers?.filter(({tools}) => tools && tools.length > 0).map(({entry, tools}) => (
+                        <optgroup key={entry.name} label={entry.name}>
+                            {tools?.map((t) => (
+                                <option key={t.name} value={refOf(entry.name, t.name)}>
+                                    {t.name}
+                                </option>
+                            ))}
+                        </optgroup>
+                    ))}
+                </select>
+                {tool?.description && <div className="hint block tool-about" title={tool.description}>{tool.description}</div>}
+                {named && !tool && !asking && (!home || home.tools) && (
+                    <p className="hint err">
+                        {home ? `${named.server} offers no tool called ${named.tool}.` : `There is no server ${named.server} in this workspace.`}
+                    </p>
+                )}
+                {servers?.length === 0 && unreadable.length === 0 && (
+                    <div className="hint block">
+                        No MCP servers in this workspace. Add them to .mcp.json at the top of its folder.
+                    </div>
+                )}
+                {unreadable.map((u) => (
+                    <p key={u.source} className="hint err">
+                        Could not read <code>{u.source}</code>: {u.problem}
+                    </p>
+                ))}
+                {trustError && <p className="hint err">{trustError}</p>}
+                {servers?.map(({entry, error}) => {
+                    if (error) {
+                        return (
+                            <p key={entry.name} className="hint err">
+                                Could not ask {entry.name} for its tools: {error}
+                            </p>
+                        );
+                    }
+                    if (startable(entry)) return null;
+                    const unset = missingValues(entry).map((v) => v.name);
+                    return (
+                        <div key={entry.name} className="row tool-server">
+                            <span className="hint">
+                                {entry.state === 'invalid'
+                                    ? `${entry.name} cannot start: ${entry.problem}`
+                                    : entry.state === 'allowed'
+                                        ? `${entry.name} needs a value for ${unset.join(', ')}. Set it in the start window’s MCP tab.`
+                                        : `${entry.name}, from ${entry.source}, ${entry.state === 'blocked' ? 'is blocked' : 'is not allowed yet'}. It runs ${entry.summary}`}
+                            </span>
+                            {entry.state !== 'invalid' && entry.state !== 'allowed' && (
+                                <button className="compact fixed" onClick={() => allow(entry.name)}>
+                                    Allow
+                                </button>
+                            )}
+                        </div>
+                    );
+                })}
+            </Section>
+
+            {named && (
+                <Section
+                    title="Gives it"
+                    summary={given.length === 0 ? 'nothing' : together(given)}
+                    info="What fills each of the tool’s arguments: a slot or a field in one, such as order.row, given whole and unchanged, lists and groups of fields too; or a value that is the same on every run. A field that holds nothing on a run is left out of the call."
+                >
+                    <datalist id={fieldList}>
+                        {(available ? argumentFields(shelf.schemas, available) : []).map((field) => (
+                            <option key={field} value={field}/>
+                        ))}
+                    </datalist>
+                    {!available && <div className="hint block">{NO_FIELDS_YET}</div>}
+                    {names.length === 0 && (
+                        <div className="hint block">{tool ? 'The tool takes nothing.' : 'What it takes shows once its server answers.'}</div>
+                    )}
+                    {names.map((name) => (
+                        <ArgumentRow
+                            // Afresh once the tool says what type it takes, which is how its value is read.
+                            key={`${config.tool}-${name}-${tool ? 'known' : 'asking'}`}
+                            name={name}
+                            arg={config.args.find((arg) => arg.name === name)}
+                            schema={Object.hasOwn(takes, name) ? takes[name] : undefined}
+                            needed={requires.includes(name)}
+                            known={tool !== undefined}
+                            fieldList={fieldList}
+                            onChange={(arg) => fill(name, arg)}
+                        />
+                    ))}
+                </Section>
+            )}
+
+            <OutputSection
+                config={config}
+                patch={patch}
+                optional
+                shelf={shelf}
+                info="Later nodes read the tool’s answer by this slot’s name. It is filled when the step leaves by Done, and the answer has to be data matching the schema: otherwise the step leaves by Error, though the tool has run. Leave the name blank to hand nothing on."
+            />
+
+            <Section
+                title="Says"
+                open={config.summary !== ''}
+                summary={config.summary ? `the answer’s ${config.summary}` : 'that the tool answered'}
+                info="A text field of the answer to show as what the step did, in the runs panel and on the canvas: why, say. A person a run is left for reads it there."
+            >
+                <Field label="Field of the answer">
+                    <input
+                        value={config.summary}
+                        list={`${fieldList}-answer`}
+                        placeholder="(blank: that the tool answered)"
+                        spellCheck={false}
+                        onChange={(e) => patch({summary: e.target.value.trim()})}
+                    />
+                </Field>
+                <datalist id={`${fieldList}-answer`}>
+                    {ruleFields(shelf.schemas, new Map([['answer', {kind: 'json', schema: config.schema}]])).map(({field}) => (
+                        <option key={field} value={field.slice('answer.'.length)}/>
+                    ))}
+                </datalist>
+            </Section>
         </>
     );
 }
@@ -2597,6 +2937,9 @@ export function Inspector({
             {config.kind === 'processor' && (
                 <ProcessorFields config={config} patch={patch} library={library} available={available}
                                  shelf={shelf}/>
+            )}
+            {config.kind === 'tool' && (
+                <ToolFields nodeId={node.id} config={config} patch={patch} available={available} shelf={shelf}/>
             )}
             {config.kind === 'create-email' && (
                 <CreateEmailFields nodeId={node.id} config={config} patch={patch} available={available}

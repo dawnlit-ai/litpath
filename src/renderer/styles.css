@@ -62,6 +62,7 @@
     --k-switch: #4f46e5;
     --k-extractor: #0d9488;
     --k-processor: #7c3aed;
+    --k-tool: #9f1239;
     --k-create-email: #db2777;
     --k-send: #ea580c;
     --k-move-email: #0284c7;
@@ -137,6 +138,7 @@
     --k-switch: #a5b4fc;
     --k-extractor: #2dd4bf;
     --k-processor: #c084fc;
+    --k-tool: #fda4af;
     --k-create-email: #f472b6;
     --k-send: #fb923c;
     --k-move-email: #38bdf8;
@@ -189,6 +191,10 @@ body {
 
 .kind-processor {
     --k: var(--k-processor);
+}
+
+.kind-tool {
+    --k: var(--k-tool);
 }
 
 .kind-create-email {
@@ -2747,6 +2753,20 @@ button.add-field:hover:not(:disabled) {
     color: var(--dim);
     font-size: calc(11.5px * var(--text-scale));
     text-align: center;
+}
+
+/* What a Tool's tool does, in its server's words: the first lines, and the rest on hover. */
+.tool-about {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+}
+
+/* A server a Tool cannot use yet: why, and the button that allows it. */
+.tool-server {
+    align-items: center;
+    margin-top: 6px;
 }
 
 /* A node's models, in the order its step tries them. */
