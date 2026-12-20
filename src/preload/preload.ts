@@ -80,12 +80,20 @@ const api: Api = {
     },
     outlook: {
         accounts: () => call(IPC.outlookAccounts),
-        signatures: () => call(IPC.outlookSignatures),
+        signatures: (account) => call(IPC.outlookSignatures, account),
         folders: (account) => call(IPC.outlookFolders, account),
         mailboxFolders: (account) => call(IPC.outlookMailboxFolders, account),
         recent: (scope, days, limit) => call(IPC.outlookRecent, scope, days, limit),
         dragged: (account, drag) => call(IPC.outlookDragged, account, drag),
         selected: (account) => call(IPC.outlookSelected, account),
+    },
+    google: {
+        status: () => call(IPC.googleStatus),
+        pickClient: () => call(IPC.googlePickClient),
+        removeClient: () => call(IPC.googleRemoveClient),
+        signIn: (address) => call(IPC.googleSignIn, address),
+        cancelSignIn: () => call(IPC.googleCancelSignIn),
+        remove: (address) => call(IPC.googleRemove, address),
     },
     agents: {
         models: () => call(IPC.agentsModels),
@@ -158,6 +166,7 @@ const api: Api = {
         workspaceChanged: (cb) => subscribe(IPC.evtWorkspaceChanged, cb),
         logged: (cb) => subscribe(IPC.evtLogged, cb),
         settings: (cb) => subscribe(IPC.evtSettings, cb),
+        google: (cb) => subscribe(IPC.evtGoogle, cb),
     },
 };
 

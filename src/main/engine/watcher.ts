@@ -41,6 +41,10 @@ interface Watermark {
     primed: boolean;
     /** What `seen` holds. Set by the poll that primes the mark. */
     keyedBy?: KeyedBy;
+    /** What the mailbox was read through; absent for Outlook. The two give one email different ids. */
+    source?: 'gmail';
+    /** When the newest email seen came in, for telling what is new once the mailbox is read through the other. */
+    newest?: string;
 }
 
 /**
@@ -507,24 +511,43 @@ export class Watcher {
                 const mark: Watermark = marks[key] ?? {seen: [], primed: false};
                 const keyedBy = keyedByFor(config);
                 const idOf = (email: EmailEnvelope): string => mailKey(email, keyedBy);
-                const seen = new Set(mark.seen);
                 // Switching a trigger between one folder and several changes what its
                 // marks are keys of, so none of the old ones would match.
                 const rekeyed = mark.primed && mark.keyedBy !== keyedBy;
+                // As does reading its mailbox through Gmail rather than Outlook, or back. What
+                // came in since the newest email seen is still new, whichever it is read through.
+                const source = outlook.isGmail(config.account) ? 'gmail' : undefined;
+                const moved = mark.primed && mark.source !== source;
+                const newest = emails.reduce((latest, e) => (e.receivedTime > latest ? e.receivedTime : latest), mark.newest ?? '');
+                if (moved && !rekeyed && mark.newest !== undefined) {
+                    const before = emails.filter((e) => e.receivedTime <= mark.newest!);
+                    mark.seen = before.map(idOf).slice(-SEEN_LIMIT);
+                    changed = true;
+                    log.info(
+                        'watcher',
+                        `${where(flow, node)}: ${config.account} is now read through ${outlook.mailApp(config.account)}. The ${before.length} email(s) from before are marked seen and not run; ${emails.length - before.length} came in since`,
+                        {detail: before.map((e) => `${e.receivedTime}  ${e.subject}`).join('\n') || undefined},
+                    );
+                }
+                const seen = new Set(mark.seen);
 
                 // The first poll (or one after re-keying) only records a baseline, so
                 // switching a flow on doesn't run every email already there.
-                if ((!mark.primed && !config.processBacklogOnStart) || rekeyed) {
+                if ((!mark.primed && !config.processBacklogOnStart) || rekeyed || (moved && mark.newest === undefined)) {
                     mark.seen = emails.map(idOf).slice(-SEEN_LIMIT);
                     mark.primed = true;
                     mark.keyedBy = keyedBy;
+                    mark.source = source;
+                    mark.newest = newest;
                     marks[key] = mark;
                     changed = true;
                     // The one poll that sees mail and starts nothing, on purpose — and
                     // the first place to look when an email already there never ran.
                     const why = rekeyed
                         ? `now ${keyedBy === 'message' ? 'watches more than one folder' : 'watches one folder'}`
-                        : 'first look';
+                        : moved
+                            ? `${config.account} is now read through ${outlook.mailApp(config.account)}`
+                            : 'first look';
                     log.info(
                         'watcher',
                         `${where(flow, node)}: ${why}, so the ${emails.length} email(s) already there are marked seen and not run`,
@@ -568,8 +591,11 @@ export class Watcher {
                     mark.seen = mark.seen.slice(-SEEN_LIMIT);
                     changed = true;
                 }
+                if (mark.newest !== newest) changed = true;
                 mark.primed = true;
                 mark.keyedBy = keyedBy;
+                mark.source = source;
+                mark.newest = newest;
                 marks[key] = mark;
             }
 

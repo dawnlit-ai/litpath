@@ -1,4 +1,4 @@
-/** The console: what the app did outside any one run (polls, Outlook calls, the agent server). */
+/** The console: what the app did outside any one run (polls, mailbox calls, the agent server). */
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -6,9 +6,9 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 export const LOG_LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
 
 /** Which part of the app said it. */
-export type LogSource = 'app' | 'watcher' | 'run' | 'monitor' | 'outlook' | 'agent';
+export type LogSource = 'app' | 'watcher' | 'run' | 'monitor' | 'outlook' | 'gmail' | 'agent';
 
-export const LOG_SOURCES: LogSource[] = ['app', 'watcher', 'run', 'monitor', 'outlook', 'agent'];
+export const LOG_SOURCES: LogSource[] = ['app', 'watcher', 'run', 'monitor', 'outlook', 'gmail', 'agent'];
 
 export interface LogEntry {
     /** Rises for the life of the process, so a list and a push can be merged. */

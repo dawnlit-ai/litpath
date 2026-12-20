@@ -10,6 +10,7 @@ import type {
     AgentKeySource,
     DisplayArea,
     EngineStatus,
+    GoogleStatus,
     McpListing,
     McpServerTool,
     Settings,
@@ -281,8 +282,11 @@ export interface Api {
     };
     outlook: {
         accounts(): Promise<string[]>;
-        /** The signatures Outlook keeps on this machine, by name; one set for all its accounts. */
-        signatures(): Promise<string[]>;
+        /**
+         * The signatures mail from `account` can be signed with, by name: Outlook's one set
+         * for all its accounts, or Gmail's. Those of both, with no account.
+         */
+        signatures(account?: string): Promise<string[]>;
         folders(account: string): Promise<InboxFolderOption[]>;
         /** Every mail folder in the mailbox, from its top: what a Move email picks from. */
         mailboxFolders(account: string): Promise<MailboxFolderOption[]>;
@@ -295,6 +299,19 @@ export interface Api {
         dragged(account: string, drag: OutlookDrag): Promise<EmailEnvelope>;
         /** The email selected in Outlook, for a trigger. Refused if it lives in another mailbox. */
         selected(account: string): Promise<EmailEnvelope>;
+    };
+    /** The mailboxes reached through Google rather than Outlook. No call reads a sign-in back. */
+    google: {
+        status(): Promise<GoogleStatus>;
+        /** Ask for the file Google gives for a client, and sign in through it from now on. Null if cancelled. */
+        pickClient(): Promise<GoogleStatus | null>;
+        removeClient(): Promise<GoogleStatus>;
+        /** Sign in to a mailbox in the browser: `address`, when given, and no other. Resolves once that is done. */
+        signIn(address?: string): Promise<GoogleStatus>;
+        /** Give up a sign-in still waiting on the browser; its signIn rejects. */
+        cancelSignIn(): Promise<void>;
+        /** Take a mailbox off: from now on it is Outlook's, if Outlook has it. */
+        remove(address: string): Promise<GoogleStatus>;
     };
     agents: {
         /**
@@ -442,6 +459,8 @@ export interface Api {
         /** Settings were saved, from the settings window: what they are now. */
         settings(cb: (settings: Settings) => void): () => void;
         logged(cb: (entry: LogEntry) => void): () => void;
+        /** A Gmail mailbox was added, taken off or signed in to, or its sign-in lapsed. */
+        google(cb: (status: GoogleStatus) => void): () => void;
     };
 
     about(): Promise<AboutInfo>;
@@ -511,6 +530,13 @@ export const IPC = {
     outlookDragged: 'outlook:dragged',
     outlookSelected: 'outlook:selected',
 
+    googleStatus: 'google:status',
+    googlePickClient: 'google:pickClient',
+    googleRemoveClient: 'google:removeClient',
+    googleSignIn: 'google:signIn',
+    googleCancelSignIn: 'google:cancelSignIn',
+    googleRemove: 'google:remove',
+
     agentsModels: 'agents:models',
     agentsDetect: 'agents:detect',
     agentsStatus: 'agents:status',
@@ -574,4 +600,5 @@ export const IPC = {
     evtWorkspaceChanged: 'evt:workspaceChanged',
     evtLogged: 'evt:logged',
     evtSettings: 'evt:settings',
+    evtGoogle: 'evt:google',
 } as const;

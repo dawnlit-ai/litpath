@@ -124,7 +124,8 @@ export function SubflowTestDialog({flow, runs, initial, onClose, onRun}: Props):
         >
             <div className="hint block">
                 Runs only this sub-flow, from its Input, on the email of a run that went through it — found again in
-                Outlook — given what it was given there, which you can change first. It is a test run: a Send holds its
+                its mailbox — given what it was given there, which you can change first. It is a test run: a Send holds
+                its
                 drafts, but a Create email drafts and a Move email files. Its drafts count against this sub-flow, not
                 the flow that ran it, so it may draft a reply that flow already drafted.
             </div>

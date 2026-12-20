@@ -31,6 +31,7 @@ import {
 import type { AgentStatus, UsageWindow } from '@shared/ipc';
 import { errorMessage } from '@shared/util';
 import { ahead, time } from '../format';
+import { useGoogle } from '../google';
 import { TEXT_SIZES, useTextSize } from '../textSize';
 import { FallbackList, MonitorModelPicker } from './ModelPickers';
 import { Pane } from './Pane';
@@ -55,7 +56,7 @@ interface Props {
 
 /** The settings window's content: a rail of pages and the current page, each saved as it is edited. */
 
-type Page = 'agents' | 'runs' | 'folders' | 'agent' | 'appearance' | 'tray' | 'updates' | 'developer';
+type Page = 'agents' | 'mailboxes' | 'runs' | 'folders' | 'agent' | 'appearance' | 'tray' | 'updates' | 'developer';
 
 const ON_MAC = window.navigator.userAgent.includes('Mac');
 
@@ -64,6 +65,7 @@ const TRAY = trayPlace(ON_MAC);
 
 const PAGES: { id: Page; label: string }[] = [
     {id: 'agents', label: 'Agents'},
+    {id: 'mailboxes', label: 'Mailboxes'},
     {id: 'runs', label: 'Runs'},
     {id: 'folders', label: 'Folders'},
     {id: 'agent', label: 'Agent control'},
@@ -134,6 +136,7 @@ const edits = (s: Settings): unknown => [
     s.agyExecutablePath,
     s.codexExecutablePath,
     s.agents,
+    s.outlookEnabled,
     s.pollingEnabled,
     s.maxConcurrentRuns,
     s.agentControl.enabled,
@@ -632,6 +635,135 @@ function PageHead({title, children}: { title: string; children: ReactNode }): JS
     );
 }
 
+/**
+ * Which mailboxes flows can reach: Outlook's on this computer, and those signed in to
+ * with Google. What Google gives is main's to keep; this is told only who is signed in.
+ */
+function MailboxesPage({outlook, onOutlook}: { outlook: boolean; onOutlook(on: boolean): void }): JSX.Element {
+    const {clientId, mailboxes} = useGoogle();
+    const [signingIn, setSigningIn] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const attempt = async (change: () => Promise<unknown>): Promise<void> => {
+        setError(null);
+        try {
+            await change();
+        } catch (e) {
+            setError(errorMessage(e));
+        }
+    };
+    const signIn = async (address?: string): Promise<void> => {
+        setSigningIn(true);
+        await attempt(() => window.api.google.signIn(address));
+        setSigningIn(false);
+    };
+
+    return (
+        <>
+            <PageHead title="Mailboxes">
+                The mailboxes flows can watch, draft from and file into: Outlook's on this computer, and Gmail's
+                through Google.
+            </PageHead>
+            <div className="set-group">
+                <Row
+                    label="Outlook"
+                    description="The mailboxes of the Outlook client on this computer. Switch it off where there is no Outlook, and LitPath never asks for it."
+                    control={<Switch on={outlook} label="Outlook" onChange={onOutlook}/>}
+                />
+            </div>
+
+            <header className="set-head set-subhead">
+                <h2>Gmail</h2>
+                <p>
+                    A mailbox signed in to here is reached through Google and needs no Outlook. Its labels show as
+                    folders, laid out as Outlook shows them, so a flow made for it in Outlook goes on working; a Create
+                    email's signature has to be picked again, as Gmail has its own. The first look through Google marks
+                    the mail already handled as seen, and runs none of it twice.
+                </p>
+            </header>
+            <div className="set-group">
+                {mailboxes.map(({address, signedIn}) => (
+                    <Row
+                        key={address}
+                        label={address}
+                        description={
+                            signedIn
+                                ? 'Signed in with Google.'
+                                : 'Not signed in: the sign-in has lapsed, or was made through another client. Flows on this mailbox fail until you sign in to it again.'
+                        }
+                        control={
+                            <>
+                                {!signedIn && (
+                                    <button disabled={signingIn || !clientId} onClick={() => void signIn(address)}>
+                                        Sign in again
+                                    </button>
+                                )}
+                                <button
+                                    className="danger"
+                                    disabled={signingIn}
+                                    onClick={() => void attempt(() => window.api.google.remove(address))}
+                                >
+                                    Remove
+                                </button>
+                            </>
+                        }
+                    />
+                ))}
+                <Row
+                    label={signingIn ? 'Finish signing in in your browser' : 'Add a mailbox'}
+                    description={
+                        signingIn
+                            ? 'LitPath comes back to the front by itself once you have.'
+                            : clientId
+                                ? 'Google opens in your browser. LitPath may then read, send and file that mailbox’s email and move it to Trash, but not delete it for good.'
+                                : 'Choose your Google client file first, below.'
+                    }
+                    control={
+                        signingIn ? (
+                            <button onClick={() => void window.api.google.cancelSignIn()}>Cancel</button>
+                        ) : (
+                            <button disabled={!clientId} onClick={() => void signIn()}>Sign in with Google…</button>
+                        )
+                    }
+                />
+                <Row
+                    label="Google client file"
+                    description={
+                        clientId
+                            ? 'What every mailbox here is signed in through. Change it, and each has to be signed in to again.'
+                            : 'The client_secret_….json file Google gives for a client of type Desktop app, in a Google Cloud project of your own or your company’s. LitPath’s guide to mailboxes says how to make one.'
+                    }
+                    control={
+                        <>
+                            <button disabled={signingIn}
+                                    onClick={() => void attempt(() => window.api.google.pickClient())}>
+                                {clientId ? 'Change…' : 'Choose…'}
+                            </button>
+                            {clientId && (
+                                <button
+                                    className="danger"
+                                    disabled={signingIn}
+                                    onClick={() => void attempt(() => window.api.google.removeClient())}
+                                >
+                                    Remove
+                                </button>
+                            )}
+                        </>
+                    }
+                    below={clientId && <span className="set-from">{clientId}</span>}
+                />
+            </div>
+            {error && (
+                <div className="agent-state bad">
+                    <span className="dot"/>
+                    <div>{error}</div>
+                </div>
+            )}
+            <p className="set-note">Sign-ins are kept encrypted on this computer and never shown.</p>
+        </>
+    );
+}
+
 export function SettingsPanel({
                                   settings,
                                   about,
@@ -751,6 +883,7 @@ export function SettingsPanel({
     const patchSize = (kind: WindowKind, partial: Partial<WindowSize>): void =>
         setDraft((d) => ({...d, windowSizes: {...d.windowSizes, [kind]: {...d.windowSizes[kind], ...partial}}}));
 
+    const google = useGoogle();
     const [textSize, setTextSize] = useTextSize();
 
     /**
@@ -807,6 +940,8 @@ export function SettingsPanel({
 
     /** What the rail says about a page besides its name. */
     const meta = (p: Page): ReactNode => {
+        if (p === 'mailboxes' && google.mailboxes.some((m) => !m.signedIn)) return <span
+            className="meta">Sign in</span>;
         if (p === 'runs' && !draft.pollingEnabled) return <span className="meta">Off</span>;
         if (p === 'tray' && !draft.runInTray) return <span className="meta">Off</span>;
         if (p === 'folders' && draft.folders.length > 0) return <span className="meta">{draft.folders.length}</span>;
@@ -991,6 +1126,13 @@ export function SettingsPanel({
                             </>
                         )}
 
+                        {page === 'mailboxes' && (
+                            <MailboxesPage
+                                outlook={draft.outlookEnabled}
+                                onOutlook={(outlookEnabled) => patch({outlookEnabled})}
+                            />
+                        )}
+
                         {page === 'runs' && (
                             <>
                                 <PageHead title="Runs">
@@ -999,7 +1141,7 @@ export function SettingsPanel({
                                 <div className="set-group">
                                     <Row
                                         label="Watch mailboxes"
-                                        description="Lets flows check the Outlook folders their triggers name. While it's off, Start watching is refused; test runs still work."
+                                        description="Lets flows check the folders their triggers name. While it's off, Start watching is refused; test runs still work."
                                         control={
                                             <Switch
                                                 on={draft.pollingEnabled}
@@ -1010,7 +1152,7 @@ export function SettingsPanel({
                                     />
                                     <Row
                                         label="Runs at once"
-                                        description="Runs of different flows overlap; one flow still takes its own mail one email at a time. Outlook answers one call at a time, so past a few this mostly helps flows that are waiting on Claude."
+                                        description="Runs of different flows overlap; one flow still takes its own mail one email at a time. Outlook answers one call at a time, so on its mailboxes, past a few, this mostly helps flows that are waiting on Claude."
                                         below={
                                             <div className="segmented" role="radiogroup" aria-label="Runs at once">
                                                 {RUN_COUNTS.map((n) => (
@@ -1588,7 +1730,8 @@ export function SettingsPanel({
                                 </div>
                                 <p className="set-note">
                                     The developer tools' console shows what the window itself logs. What the app does
-                                    behind the windows — watching mailboxes, calling Outlook and the agents — is in a
+                                    behind the windows — watching mailboxes, calling Outlook, Gmail and the agents — is
+                                    in a
                                     canvas's Console panel.
                                 </p>
                             </>

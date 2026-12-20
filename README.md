@@ -4,7 +4,7 @@
 
 A patchbay is a board where you run a cable from one jack to another and the signal follows the wire you can see. This
 is that, for email: drag nodes onto a canvas, connect them port to port, and watch a real email travel the path you
-drew. Outlook supplies the mail, Claude does the thinking, and every pass is written down so you can work out afterward
+drew. Outlook or Gmail supplies the mail, Claude does the thinking, and every pass is written down so you can work out afterward
 why an email went where it did.
 
 ![licence](https://img.shields.io/badge/licence-AGPL--3.0-blue) ![by](https://img.shields.io/badge/by-Dawnlit-0f9d58) ![stack](https://img.shields.io/badge/Electron-informational) ![stack](https://img.shields.io/badge/React-19-informational) ![stack](https://img.shields.io/badge/TypeScript-7-informational)
@@ -14,14 +14,15 @@ why an email went where it did.
 A **flow** is a graph with a trigger, or several, and any number of branches:
 
 ```
-Outlook Inbox ──▶ Categorize ──┬─ "Invoice"      ─▶ Process (skill) ─┬─ Done         ─▶ Terminal
+Mailbox       ──▶ Categorize ──┬─ "Invoice"      ─▶ Process (skill) ─┬─ Done         ─▶ Terminal
                                │                                     ├─ Needs review ─▶ Terminal (needs-review)
                                │                                     └─ Error        ─▶ Terminal
                                ├─ "Support"      ─▶ Process (skill) ──▶ …
                                └─ Unmatched      ─▶ Terminal (needs-review)
 ```
 
-- **Outlook Trigger** — polls the folders you tick through the real Outlook client, and starts one run per new email.
+- **Mailbox Trigger** — polls the folders you tick, through the real Outlook client or Gmail, and starts one run per new
+  email.
 - **Categorizer** — an if/else you write in prose. Claude picks exactly one branch, and says why. Jev, TypeSafe AI's
   model, can pick it instead, for a fraction of the cost but with no reason given.
 - **Switch** — an if/else written as rules on what earlier steps found. No model runs, and the same data always takes
@@ -46,7 +47,7 @@ Each node hands the email out of exactly **one** output port, so a run is a read
 concurrent activity. Every run records the prompt each node sent, every tool call and result, and every change to the
 mailbox; select one and the canvas lights up the path that email took.
 
-**Nothing sends mail on its own.** A Create email leaves an unsent draft in Outlook for a person. Only a
+**Nothing sends mail on its own.** A Create email leaves an unsent draft in the mailbox for a person. Only a
 Send node can send, only the drafts a Create email made in that same run, only once you switch its sending on, and
 never on a test run.
 
@@ -82,8 +83,9 @@ changes to the `dev` branch.
 
 ## Requirements
 
-- **Windows or macOS with a desktop Outlook client.** LitPath drives the real client over COM/AppleScript, not
-  Microsoft Graph — no app registration, no cloud permissions. macOS needs *legacy* Outlook.
+- **Windows or macOS, with a desktop Outlook client or a Gmail mailbox.** LitPath drives the real Outlook client over
+  COM/AppleScript, not Microsoft Graph — no app registration, no cloud permissions. macOS needs *legacy* Outlook. Gmail
+  needs no Outlook, but a Google Cloud client of your own: see [Mailboxes](docs/mailboxes.md#gmail).
 
 ## Recommended
 
@@ -104,7 +106,7 @@ Categorizers can also run on **Jev**, TypeSafe AI's model, with a TypeSafe API k
 
 1. The welcome window asks for a workspace. **New workspace** makes a folder for your flows and the skills and schemas
    they share; **Open folder…** uses one you already have, such as a git repository. Then **New flow** gives you a
-   canvas. Drag an **Outlook Trigger** onto it and choose a mailbox.
+   canvas. Drag a **Mailbox Trigger** onto it and choose a mailbox.
 2. Drag a **Categorizer** onto the canvas and describe two or three kinds of email you actually get. Drag from the
    trigger's *On email* port to its input.
 3. Drag a **Processor** per branch, tick a skill, and connect it.
@@ -123,6 +125,7 @@ again.
 
 ## Documentation
 
+- [Mailboxes](docs/mailboxes.md) — Outlook, Gmail, and moving a mailbox from one to the other
 - [Flows](docs/flows.md) — the nodes in detail, the slots data travels in, and workspaces
 - [Models and agents](docs/models.md) — fallback models, Claude Code, agy, Codex, Jev, and what runs cost
 - [Skills and tools](docs/skills.md) — the workspace's skill library, MCP servers, and the tools a run is handed

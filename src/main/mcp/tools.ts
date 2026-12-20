@@ -910,8 +910,8 @@ export function registerAgentTools(server: McpServer, host: AgentHost): void {
     server.registerTool(
         'list_accounts',
         {
-            title: 'List Outlook accounts',
-            description: 'The accounts the desktop Outlook client on this machine is signed in to.',
+            title: 'List mailboxes',
+            description: 'The mailboxes LitPath can reach: those of the desktop Outlook client on this machine, and those signed in to with Google in Settings → Mailboxes.',
             inputSchema: {},
             annotations: {readOnlyHint: true},
         },
@@ -921,13 +921,13 @@ export function registerAgentTools(server: McpServer, host: AgentHost): void {
     server.registerTool(
         'list_signatures',
         {
-            title: 'List Outlook signatures',
+            title: 'List signatures',
             description:
-                'The signatures the desktop Outlook client on this machine keeps, by name: what a create-email’s `signature` names. Outlook keeps one set for all its accounts, so any of them can sign mail from any account.',
-            inputSchema: {},
+                'The signatures mail can be signed with, by name: what a create-email’s `signature` names. Outlook keeps one set for all its accounts, so any of them can sign mail from any of those; a Gmail mailbox’s are its own, each named by the address it signs for. Give the `account` a create-email drafts from for the ones that can sign it.',
+            inputSchema: {account: z.string().optional()},
             annotations: {readOnlyHint: true},
         },
-        async () => json(await outlook.getSignatures()),
+        async ({account}) => json(await outlook.getSignatures(account)),
     );
 
     server.registerTool(

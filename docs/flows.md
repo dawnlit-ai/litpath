@@ -14,7 +14,7 @@ foot of the canvas puts them back. It changes where nodes are and nothing else.
 
 ## The nodes
 
-- **Outlook Trigger** — polls a mailbox through the real Outlook client and starts one run per new email. Tick the
+- **Mailbox Trigger** — polls a [mailbox](mailboxes.md), in Outlook or Gmail, and starts one run per new email. Tick the
   folders it reads in the Inbox's folder tree: each tick is that folder alone, so ticking just the Inbox leaves the
   folders in it out, and *+ below* ticks a folder with everything inside it. Unticking a folder unticks the folders
   inside it too. A folder made later — by you, or by a rule filing mail away — is not read until you tick it. A
@@ -193,7 +193,7 @@ that way the next time the flow is saved.
 Give it an **output slot** and both *Moved* and *Error* fill it with `moved`, the `folder` Outlook filed the email into,
 `folderCreated` and `why`.
 
-Outlook gives an email a new id when it files it, and the run follows the email to it, so a step after a Move email —
+Outlook, unlike Gmail, gives an email a new id when it files it, and the run follows the email to it, so a step after a Move email —
 a Create email replying to it, or a Processor reading it — finds it in the folder it was filed in, as does a rerun.
 
 On a Mac, Outlook ignores a scripted move for a Microsoft 365 mailbox it syncs through Microsoft's cloud. LitPath then

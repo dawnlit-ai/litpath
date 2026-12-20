@@ -2202,7 +2202,10 @@ createInterface({input: process.stdin}).on('line', (line) => {
 });
 `);
     writeFileSync(mcpFile, JSON.stringify({
-        mcpServers: {...(JSON.parse(mcpBefore) as { mcpServers: object }).mcpServers, desk: {command: 'node', args: ['desk.mjs']}},
+        mcpServers: {
+            ...(JSON.parse(mcpBefore) as { mcpServers: object }).mcpServers,
+            desk: {command: 'node', args: ['desk.mjs']}
+        },
     }));
     const callsMade = (): string[] => (existsSync(callLog) ? readFileSync(callLog, 'utf8').split('\n').filter(Boolean) : []);
     await call('set_schema', {
@@ -2269,7 +2272,13 @@ createInterface({input: process.stdin}).on('line', (line) => {
                 flowId: thanks,
                 nodeKey: teller,
                 node: {...tellerNode, config: {...base, ...config}},
-                schemas: {Answer: {type: 'object', properties: {why: {type: 'string'}, got: {type: 'object'}}, required: ['why', 'got']}},
+                schemas: {
+                    Answer: {
+                        type: 'object',
+                        properties: {why: {type: 'string'}, got: {type: 'object'}},
+                        required: ['why', 'got']
+                    }
+                },
                 email: answered,
                 trigger: 'poll',
                 data: slots,
@@ -2300,12 +2309,22 @@ createInterface({input: process.stdin}).on('line', (line) => {
             told.events.map((e) => e.type).join(',') === 'tool-call,tool-result' && told.events[0]?.detail?.includes('"row": 7') === true);
         check('and it was called once', callsMade().join(',') === 'echo');
 
-        const sparse = await useTool({args: [...echoArgs.map((a) => ({field: '', ...a})), {name: 'extra', field: 'verdict.gone'}]});
+        const sparse = await useTool({
+            args: [...echoArgs.map((a) => ({field: '', ...a})), {
+                name: 'extra',
+                field: 'verdict.gone'
+            }]
+        });
         check('a field that holds nothing is left out of the call, and said so',
             sparse.outcome.outPort === 'done' && sparse.events[0]?.label === 'Left out extra' &&
             !JSON.stringify(sparse.outcome.provided).includes('extra'));
         const before = callsMade().length;
-        const lacking = await useTool({args: [{name: 'notice', field: 'verdict'}, {name: 'row', field: 'verdict.gone'}]});
+        const lacking = await useTool({
+            args: [{name: 'notice', field: 'verdict'}, {
+                name: 'row',
+                field: 'verdict.gone'
+            }]
+        });
         check('a required argument the run holds nothing for stops it before the call',
             lacking.outcome.outPort === 'error' && lacking.outcome.error?.includes('cannot be called without row') === true &&
             callsMade().length === before, lacking.outcome.error);
@@ -2355,9 +2374,15 @@ createInterface({input: process.stdin}).on('line', (line) => {
     check('and a server’s tools past its first page, without them',
         (await call('list_server_tools', {server: 'desk'})).includes('mcp__desk__hangs') &&
         !(await call('list_server_tools', {server: 'desk'})).includes('inputSchema'));
-    const handTool = parseFlow({nodes: [{id: 't', kind: 'tool', config: {
-        tool: ' mcp__desk__echo ', args: [{name: 'a', value: 1}, {name: 'a', value: 2}, 'b', {name: 'c', field: 'x.y', value: 3}], output: 'email',
-    }}]}, 'hand', 'Hand').nodes[0]?.config;
+    const handTool = parseFlow({
+        nodes: [{
+            id: 't', kind: 'tool', config: {
+                tool: ' mcp__desk__echo ',
+                args: [{name: 'a', value: 1}, {name: 'a', value: 2}, 'b', {name: 'c', field: 'x.y', value: 3}],
+                output: 'email',
+            }
+        }]
+    }, 'hand', 'Hand').nodes[0]?.config;
     check('a hand-written tool node keeps each argument once, a field over a value, and no slot it cannot have',
         handTool?.kind === 'tool' && handTool.tool === 'mcp__desk__echo' && handTool.output === '' &&
         JSON.stringify(handTool.args) === '[{"name":"a","field":"","value":1},{"name":"c","field":"x.y"}]');

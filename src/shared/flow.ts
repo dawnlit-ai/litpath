@@ -1022,15 +1022,15 @@ const DRAFT_SCHEMA: JsonSchema = {
         },
         to: {
             type: 'string',
-            description: 'Who this run’s draft is addressed to, as Outlook gave it. Empty when it drafted none.'
+            description: 'Who this run’s draft is addressed to, as the mailbox gave it. Empty when it drafted none.'
         },
         account: {
             type: 'string',
-            description: 'The Outlook account the draft is in and is sent from. Empty when it drafted none.',
+            description: 'The account the draft is in and is sent from. Empty when it drafted none.',
         },
         draftEntryId: {
             type: 'string',
-            description: 'This run’s draft’s Outlook id. Empty when it drafted none, or when Outlook could not tell the draft apart.',
+            description: 'This run’s draft’s id. Empty when it drafted none, or when the mailbox could not tell the draft apart.',
         },
         why: {type: 'string', description: 'What it drafted, or why it drafted nothing.'},
     },
@@ -1496,15 +1496,15 @@ const MOVE_EMAIL_SCHEMA: JsonSchema = {
     properties: {
         moved: {
             type: 'boolean',
-            description: 'True when Outlook filed the email into the folder; false when it could not.',
+            description: 'True when the email was filed into the folder; false when it could not be.',
         },
         folder: {
             type: 'string',
-            description: 'The folder Outlook filed the email into, as Outlook paths it, or the folder asked for when the move failed.',
+            description: 'The folder the email was filed into, as its full path, or the folder asked for when the move failed.',
         },
         folderCreated: {
             type: 'boolean',
-            description: 'True when Outlook created the folder to file the email into.',
+            description: 'True when the folder was created to file the email into.',
         },
         why: {type: 'string', description: 'Where the email was moved, or why it was not.'},
     },
@@ -2256,7 +2256,7 @@ export function defaultConfig(kind: NodeKind, offered?: readonly OfferedModel[] 
 function defaultNodeName(kind: NodeKind): string {
     switch (kind) {
         case 'trigger.outlook':
-            return 'Outlook Inbox';
+            return 'Inbox';
         case 'categorizer':
             return 'Categorize';
         case 'switch':
@@ -2288,7 +2288,7 @@ function defaultNodeName(kind: NodeKind): string {
 /** Presentation per node kind. `token` is the kind's CSS name: `.kind-<token>` sets `--k` from `--k-<token>`. */
 export const NODE_KIND_META: Record<NodeKind, { label: string; blurb: string; token: string }> = {
     'trigger.outlook': {
-        label: 'Outlook Trigger',
+        label: 'Mailbox Trigger',
         blurb: 'Watches a mailbox folder and starts a run for each new email.',
         token: 'trigger',
     },

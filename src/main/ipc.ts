@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents } from 'electron';
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import {
     type FlowKind,
@@ -26,7 +27,9 @@ import { rewatch, watchFolders } from './store/folderWatch';
 import * as traceStore from './store/traceStore';
 import { getSettings, saveSettings } from './store/settingsStore';
 import { agentKeySource, setAgentKey } from './store/keyStore';
+import { forgetMailbox, onGoogleChange, setGoogleClient } from './store/googleStore';
 import * as outlook from './outlook/bridge';
+import { google, status as googleStatus } from './outlook/google';
 import { agents } from './agentHost';
 import { listServerTools } from './tools/serverTools';
 import { Watcher } from './engine/watcher';
@@ -125,6 +128,12 @@ function readable<T extends unknown[], R>(fn: (...args: T) => R | Promise<R>) {
 function handle<T extends unknown[], R>(channel: string, fn: (...args: T) => R | Promise<R>): void {
     const run = readable(fn);
     ipcMain.handle(channel, (_event, ...args) => run(...(args as T)));
+}
+
+/** A run holds its email by the id Outlook or Gmail gave it, so what its mailbox is read through waits for it to end. */
+function requireNoRuns(what: string): void {
+    const {activeRunIds, queuedRunIds} = getWatcher().status();
+    if (activeRunIds.length + queuedRunIds.length > 0) throw new Error(`Runs are under way. Let them finish before ${what}.`);
 }
 
 /** A write other windows have to see: each of them is told to re-read what it changed. */
@@ -387,7 +396,7 @@ export function registerIpc(): void {
     handle(IPC.updatesRestart, () => getUpdates().restart());
 
     handle(IPC.outlookAccounts, () => outlook.getAccounts());
-    handle(IPC.outlookSignatures, () => outlook.getSignatures());
+    handle(IPC.outlookSignatures, (account?: string) => outlook.getSignatures(account));
     handle(IPC.outlookFolders, (account: string): Promise<InboxFolderOption[]> =>
         outlook.listFolders(account),
     );
@@ -399,6 +408,37 @@ export function registerIpc(): void {
     );
     handle(IPC.outlookDragged, (account: string, drag: OutlookDrag) => outlook.readDragged(account, drag));
     handle(IPC.outlookSelected, (account: string) => outlook.readSelected(account));
+
+    onGoogleChange(() => void googleStatus().then((status) => broadcast(IPC.evtGoogle, status)));
+    handle(IPC.googleStatus, () => googleStatus());
+    handle(IPC.googlePickClient, async () => {
+        const picked = await dialog.showOpenDialog({
+            title: 'Choose the client file Google gave you',
+            filters: [{name: 'Google client', extensions: ['json']}],
+            properties: ['openFile'],
+        });
+        const [file] = picked.filePaths;
+        if (picked.canceled || !file) return null;
+        const {parseGoogleClient} = await import('@dawnlit/outlook-bridge');
+        await setGoogleClient(parseGoogleClient(readFileSync(file, 'utf8'), basename(file)));
+        return googleStatus();
+    });
+    handle(IPC.googleRemoveClient, async () => {
+        await setGoogleClient(null);
+        return googleStatus();
+    });
+    handle(IPC.googleSignIn, async (address?: string) => {
+        requireNoRuns('signing in to a mailbox');
+        await (await google()).signIn(address);
+        showSettings();
+        return googleStatus();
+    });
+    handle(IPC.googleCancelSignIn, async () => (await google()).cancelSignIn());
+    handle(IPC.googleRemove, (address: string) => {
+        requireNoRuns('taking a mailbox off');
+        forgetMailbox(address);
+        return googleStatus();
+    });
 
     // Each switched-on agent's, in the order Settings lists them; none from one not installed.
     handle(IPC.agentsModels, () => agents.listModels());

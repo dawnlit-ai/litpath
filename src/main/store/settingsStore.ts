@@ -50,6 +50,7 @@ function normalized(stored: Partial<Settings>): Settings {
         agents: agentsInOrder(stored.agents),
         folders: foldersOf(stored.folders),
         fallbacks: fallbacksOf(stored.fallbacks),
+        outlookEnabled: stored.outlookEnabled !== false,
         devToolsEnabled: stored.devToolsEnabled === true,
         monitorModel: monitorModelOf(stored.monitorModel),
         windowSizes: windowSizesOf(stored.windowSizes),

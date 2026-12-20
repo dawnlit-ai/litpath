@@ -214,6 +214,8 @@ export const mcpTrustFile = (): string => join(dataRoot(), 'mcp-trust.json');
 export const mcpSecretsFile = (): string => join(dataRoot(), 'mcp-secrets.json');
 /** The API keys of the agents reached with one, sealed: see keyStore. */
 export const agentKeysFile = (): string => join(dataRoot(), 'agent-keys.json');
+/** The Gmail mailboxes signed in to, sealed: see googleStore. */
+export const googleFile = (): string => join(dataRoot(), 'google.json');
 /**
  * Which emails each workspace's triggers have seen, a file a workspace. A poll
  * drops the marks of triggers no longer in the open workspace, so one file shared

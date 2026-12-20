@@ -295,6 +295,14 @@ export type UpdateChannel = 'stable' | 'nightly';
 
 export const UPDATE_CHANNELS: UpdateChannel[] = ['stable', 'nightly'];
 
+/** The Gmail mailboxes LitPath reaches through Google, as Settings → Mailboxes shows them. */
+export interface GoogleStatus {
+    /** The Google Cloud client they are signed in through. Null until its file is chosen. */
+    clientId: string | null;
+    /** A mailbox whose sign-in has lapsed stays, for someone to sign in to it again. */
+    mailboxes: { address: string; signedIn: boolean }[];
+}
+
 export interface Settings {
     /** The `claude` executable. Empty finds the Claude Code installed on this computer. */
     claudeExecutablePath: string;
@@ -307,6 +315,8 @@ export interface Settings {
      * first one's. One switched off is passed over by every step.
      */
     agents: AgentSetting[];
+    /** Whether Outlook on this computer is asked for mail. Off, only the Gmail mailboxes signed in to are there. */
+    outlookEnabled: boolean;
     /** Master switch: when false the poller never starts, whatever a flow says. */
     pollingEnabled: boolean;
     /**
@@ -369,6 +379,7 @@ export function defaultSettings(): Settings {
         agyExecutablePath: '',
         codexExecutablePath: '',
         agents: agentsInOrder([]),
+        outlookEnabled: true,
         pollingEnabled: true,
         maxConcurrentRuns: 3,
         agentControl: {enabled: false, port: DEFAULT_AGENT_CONTROL_PORT, token: ''},

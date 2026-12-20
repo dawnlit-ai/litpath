@@ -68,7 +68,7 @@ export function useRecentMail(trigger: FlowNode | undefined, days: number, limit
     }, [read]);
 
     const blocked = !trigger
-        ? 'This flow has no trigger yet — drag an Outlook Trigger onto the canvas.'
+        ? 'This flow has no trigger yet — drag a Mailbox Trigger onto the canvas.'
         : !account
             ? `Choose a mailbox on “${trigger.name}” first.`
             : null;

@@ -23,6 +23,7 @@
     "typecheck": "tsc",
     "bundle:check": "esbuild --bundle --platform=node --format=cjs --outdir=.selftest --out-extension:.js=.cjs --external:electron --external:@anthropic-ai/claude-agent-sdk --external:@dawnlit/outlook-bridge --log-level=warning",
     "mcpcheck": "npm run bundle:check -- scripts/mcpcheck.ts && electron .selftest/mcpcheck.cjs",
+    "gmailcheck": "npm run bundle:check -- scripts/gmailcheck.ts && electron .selftest/gmailcheck.cjs",
     "selftest": "npm run bundle:check -- scripts/selftest.ts && electron .selftest/selftest.cjs",
     "postinstall": "node node_modules/electron/install.js"
   },

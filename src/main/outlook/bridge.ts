@@ -3,6 +3,7 @@ import type {
     InboxEmail,
     InboxFolderInfo,
     MoveEmailsResult,
+    OutlookBridge,
     ReplyEmailParams,
     ReplyEmailResult,
     SavedAttachment,
@@ -16,12 +17,20 @@ import type { EmailEnvelope, EmailRef } from '@shared/trace';
 import type { InboxFolderOption, MailboxFolderOption, OutlookDrag } from '@shared/ipc';
 import { errorMessage } from '@shared/util';
 import { log } from '../log';
+import { gmailMailboxes, isGmail } from '../store/googleStore';
+import { getSettings } from '../store/settingsStore';
+import { gmailBridge, google } from './google';
 
 /**
  * A thin seam over @dawnlit/outlook-bridge, which drives Outlook over COM on
- * Windows and AppleScript on a Mac, each call a script of its own. Imported
- * lazily so the app still starts without Outlook.
+ * Windows and AppleScript on a Mac, each call a script of its own, and reaches
+ * Gmail through Google's API. Which of the two a call goes to is the mailbox's
+ * doing: one signed in to with Google is Gmail's, and any other Outlook's. Both
+ * answer alike, Gmail's labels as Outlook's folders. Imported lazily so the app
+ * still starts without Outlook.
  */
+
+export { isGmail };
 
 type BridgeModule = typeof import('@dawnlit/outlook-bridge');
 
@@ -55,13 +64,13 @@ function itemErrors(result: unknown): string[] {
 }
 
 /**
- * Queues a call and times it into the console, reporting queue wait separately
- * from the call itself. A call that resolves with items in `failed` is a
+ * A call that times itself into the console, reporting its wait since now
+ * separately from the call itself. One that resolves with items in `failed` is a
  * failure the console shows, as one that throws is.
  */
-function serialize<T>(label: string, work: () => Promise<T>): Promise<T> {
+function timing<T>(source: 'outlook' | 'gmail', label: string, work: () => Promise<T>): () => Promise<T> {
     const queuedAt = Date.now();
-    const timed = async (): Promise<T> => {
+    return async (): Promise<T> => {
         const startedAt = Date.now();
         const waited = startedAt - queuedAt;
         const took = (): string =>
@@ -71,16 +80,20 @@ function serialize<T>(label: string, work: () => Promise<T>): Promise<T> {
             const errors = itemErrors(result);
             if (errors.length > 0) {
                 const items = errors.length === 1 ? 'one item' : `${errors.length} items`;
-                log.warn('outlook', `${label}: ${items} failed (${took()}): ${errors.join('; ')}`);
+                log.warn(source, `${label}: ${items} failed (${took()}): ${errors.join('; ')}`);
             } else {
-                log.debug('outlook', `${label} (${took()})`);
+                log.debug(source, `${label} (${took()})`);
             }
             return result;
         } catch (e) {
-            log.warn('outlook', `${label} failed (${took()}): ${errorMessage(e)}`);
+            log.warn(source, `${label} failed (${took()}): ${errorMessage(e)}`);
             throw e;
         }
     };
+}
+
+function serialize<T>(label: string, work: () => Promise<T>): Promise<T> {
+    const timed = timing('outlook', label, work);
     // Each link swallows its predecessor's rejection, so one failed call does not
     // poison the queue behind it.
     const next = chain.then(timed, timed);
@@ -88,22 +101,65 @@ function serialize<T>(label: string, work: () => Promise<T>): Promise<T> {
     return next;
 }
 
-/** One call to the bridge, queued behind the others. */
-async function call<T>(label: string, work: (b: BridgeModule) => Promise<T>): Promise<T> {
+/** What a mailbox's mail is read and sent through, for a message to name. */
+export const mailApp = (account: string): string => (isGmail(account) ? 'Gmail' : 'Outlook');
+
+/**
+ * One call on `account`'s mail, or on Outlook itself with null. Outlook's are
+ * queued behind one another; Google answers several at once, so Gmail's are not.
+ */
+async function call<T>(label: string, account: string | null, work: (b: OutlookBridge) => Promise<T>): Promise<T> {
+    if (account !== null && isGmail(account)) {
+        return timing('gmail', label, async () => {
+            const signedIn = await (await google()).accounts();
+            if (!signedIn.some((a) => a.toLowerCase() === account.toLowerCase())) {
+                throw new Error(`The Google sign-in for ${account} has lapsed. Sign in to it again in Settings → Mailboxes.`);
+            }
+            return work(await gmailBridge());
+        })();
+    }
+    if (!getSettings().outlookEnabled) {
+        throw new Error(
+            account
+                ? `${account} is not a Gmail mailbox in Settings → Mailboxes, and Outlook is switched off there.`
+                : 'Outlook is switched off in Settings → Mailboxes.',
+        );
+    }
     const b = await bridge();
     return serialize(label, () => work(b));
 }
 
-export function getAccounts(): Promise<string[]> {
-    return call('List accounts', (b) => b.getOutlookAccounts());
+/** Every mailbox: Outlook's, and those signed in to with Google. Without Outlook, the latter alone. */
+export async function getAccounts(): Promise<string[]> {
+    const gmail = gmailMailboxes();
+    const inOutlook = await orNone(gmail.length > 0, () => call('List accounts', null, (b) => b.getOutlookAccounts()));
+    const listed = new Set(inOutlook.map((a) => a.toLowerCase()));
+    return [...inOutlook, ...gmail.filter((a) => !listed.has(a.toLowerCase()))];
+}
+
+/** What Outlook lists, or nothing when it is switched off, or fails — in the console — where Gmail can stand in. */
+async function orNone(gmailToo: boolean, ask: () => Promise<string[]>): Promise<string[]> {
+    if (!getSettings().outlookEnabled) return [];
+    try {
+        return await ask();
+    } catch (e) {
+        if (!gmailToo) throw e;
+        return [];
+    }
 }
 
 /**
- * The signatures Outlook on this machine keeps, by name, sorted. Outlook keeps
- * one set for all its accounts, so any of them can sign mail from any account.
+ * The signatures mail from `account` can be signed with, by name. Outlook keeps one
+ * set for all its accounts, so any of them can sign mail from any; Gmail keeps one
+ * for each address, by which it is named. With no account, those of both.
  */
-export function getSignatures(): Promise<string[]> {
-    return call('List signatures', (b) => b.listOutlookSignatures());
+export async function getSignatures(account = ''): Promise<string[]> {
+    const [mailbox] = account ? [account].filter(isGmail) : gmailMailboxes();
+    const ofOutlook = account && mailbox
+        ? []
+        : await orNone(!!mailbox, () => call('List signatures', null, (b) => b.listOutlookSignatures()));
+    const ofGmail = mailbox ? await call('List signatures', mailbox, (b) => b.listOutlookSignatures()) : [];
+    return [...new Set([...ofOutlook, ...ofGmail])];
 }
 
 /**
@@ -111,7 +167,7 @@ export function getSignatures(): Promise<string[]> {
  * since a trigger can watch a folder at any depth.
  */
 export async function listFolders(account: string): Promise<InboxFolderOption[]> {
-    const folders: InboxFolderInfo[] = await call(`List folders in ${account}`, (b) =>
+    const folders: InboxFolderInfo[] = await call(`List folders in ${account}`, account, (b) =>
         b.listInboxFolders(account, {maxDepth: 10}),
     );
     const options: InboxFolderOption[] = [{folderPath: '', relativePath: '', name: 'Inbox', depth: 0, itemCount: 0}];
@@ -133,7 +189,7 @@ export async function listFolders(account: string): Promise<InboxFolderOption[]>
  * folder beside the Inbox. As deep as the bridge goes.
  */
 export async function listMailboxFolders(account: string): Promise<MailboxFolderOption[]> {
-    const folders: InboxFolderInfo[] = await call(`List every folder in ${account}`, (b) =>
+    const folders: InboxFolderInfo[] = await call(`List every folder in ${account}`, account, (b) =>
         b.listInboxFolders(account, {from: 'mailbox', maxDepth: 10}),
     );
     return folders.map((f) => ({path: movePath(f.folderPath), name: f.name, depth: f.depth, itemCount: f.itemCount}));
@@ -188,7 +244,7 @@ export async function readInbox(
     lookbackDays: number,
     limit: number,
 ): Promise<EmailEnvelope[]> {
-    const emails = await call(`Read ${account}${folder ? `\\${folder}` : ' Inbox'}`, (b) =>
+    const emails = await call(`Read ${account}${folder ? `\\${folder}` : ' Inbox'}`, account, (b) =>
         b.readInboxEmails(account, {folder: folder || undefined, daysBack: lookbackDays, limit}),
     );
     return emails.map((e) => toEnvelope(account, e));
@@ -208,7 +264,7 @@ export async function readScope(scope: MailScope, lookbackDays: number, limit: n
     // The bridge knows a folder by its name or its full path, not its path under
     // the Inbox, so the search is narrowed by name and made exact below.
     const names = [...new Set(scope.folders.map((f) => f.slice(f.lastIndexOf('\\') + 1) || 'Inbox'))];
-    const matches = await call(`Read ${account} ${folderLabel(scope)}`, (b) =>
+    const matches = await call(`Read ${account} ${folderLabel(scope)}`, account, (b) =>
         b.searchInboxByFilter(account, {daysBack: lookbackDays, includeBody: false, includeFolders: names}),
     );
     return matches
@@ -239,6 +295,13 @@ function dropNames(subject: string, drag: OutlookDrag, message: string | undefin
     return wanted !== '' && squash(drag.text).includes(wanted);
 }
 
+/** Refuse what starts from Outlook's window for a mailbox read through Gmail, whose emails go by other ids. */
+function onlyOutlook(account: string): void {
+    if (isGmail(account)) {
+        throw new Error(`${account} is read through Gmail, so an email cannot be taken for it from Outlook. Pick one with Test run… instead.`);
+    }
+}
+
 /** The mailbox a full Outlook path starts with (`\\team@example.com\Inbox` → `team@example.com`), or ''. */
 const mailboxOf = (folderPath: string): string => /^\\\\([^\\]+)/.exec(folderPath)?.[1] ?? '';
 
@@ -248,6 +311,7 @@ const mailboxOf = (folderPath: string): string => /^\\\\([^\\]+)/.exec(folderPat
  * text.
  */
 export async function readDragged(account: string, drag: OutlookDrag): Promise<EmailEnvelope> {
+    onlyOutlook(account);
     const messages = drag.fileNames.filter((name) => /\.msg$/i.test(name));
     if (messages.length > 1) {
         throw new Error(`That was ${messages.length} emails. Drag one at a time — each one is a run of its own.`);
@@ -275,11 +339,12 @@ export async function readDragged(account: string, drag: OutlookDrag): Promise<E
  * drag never reaches the page, the only way to hand a trigger one email.
  */
 export async function readSelected(account: string): Promise<EmailEnvelope> {
+    onlyOutlook(account);
     return inMailbox(account, await readSelection());
 }
 
 async function readSelection(): Promise<SelectedEmail> {
-    return call('Read the email selected in Outlook', (b) => b.readSelectedEmail());
+    return call('Read the email selected in Outlook', null, (b) => b.readSelectedEmail());
 }
 
 /**
@@ -294,7 +359,7 @@ async function inMailbox(account: string, selected: SelectedEmail): Promise<Emai
 
     // A profile can open a mailbox under a display name rather than its address,
     // so a path naming another mailbox is checked by a search before it is refused.
-    const found = await call(`Find the selected email in ${account}`, (b) =>
+    const found = await call(`Find the selected email in ${account}`, account, (b) =>
         b.locateEmail({
             subject: selected.subject,
             sender: selected.senderEmail,
@@ -327,7 +392,7 @@ export async function refind(email: EmailEnvelope): Promise<EmailEnvelope> {
         // Moved, deleted, or Outlook not answering: the search below says which.
     }
 
-    const found = await call(`Find "${email.subject}" again in ${ref.account}`, (b) =>
+    const found = await call(`Find "${email.subject}" again in ${ref.account}`, ref.account, (b) =>
         b.locateEmail({
             subject: email.subject,
             sender: email.senderEmail,
@@ -346,7 +411,7 @@ export async function refind(email: EmailEnvelope): Promise<EmailEnvelope> {
 
 /** The sender's own text, plus the quoted thread below it with `includeQuoted`, each held to `maxChars`. */
 export async function readBody(ref: EmailRef, maxChars: number, includeQuoted = false): Promise<EmailBodyResult> {
-    return call(`Read a body in ${ref.account}`, (b) =>
+    return call(`Read a body in ${ref.account}`, ref.account, (b) =>
         b.readEmailBody(ref, {maxChars, includeQuoted, maxQuotedChars: maxChars}),
     );
 }
@@ -356,13 +421,13 @@ export async function saveAttachments(
     names: string[],
     destDir: string,
 ): Promise<SavedAttachment[]> {
-    return call(`Save ${names.length} attachment(s)`, (b) =>
+    return call(`Save ${names.length} attachment(s)`, ref.account, (b) =>
         b.saveEmailAttachments(ref, names, {destDir}),
     );
 }
 
 export async function moveEmail(ref: EmailRef, folder: string): Promise<MoveEmailsResult> {
-    return call(`Move an email to ${folder}`, (b) =>
+    return call(`Move an email to ${folder}`, ref.account, (b) =>
         b.moveOutlookEmails(ref.account, [ref.entryId], folder, {createIfMissing: true}),
     );
 }
@@ -385,7 +450,12 @@ export type DraftContent = Omit<
  * to: that account's Templates folder gives the template, and it sends the reply.
  */
 export async function draftReply(ref: EmailRef, account: string, content: DraftContent): Promise<ReplyEmailResult> {
-    return call(`Draft a reply in ${account}`, (b) =>
+    if (isGmail(account) !== isGmail(ref.account)) {
+        throw new Error(
+            `The email is in ${ref.account}, read through ${mailApp(ref.account)}, so ${account}, which is ${mailApp(account)}'s, cannot reply to it. Reply from ${ref.account}, or draft a new email.`,
+        );
+    }
+    return call(`Draft a reply in ${account}`, account, (b) =>
         b.replyOutlookEmail({
             ...content,
             emailAccount: account,
@@ -408,7 +478,7 @@ export type NewEmailContent = Omit<SendEmailParams, 'emailAccount' | 'sendImmedi
  * false here too. It is filed silently in `account`'s Drafts, which gives back its id.
  */
 export async function draftEmail(account: string, content: NewEmailContent): Promise<SendEmailResult> {
-    return call(`Draft a new email in ${account}`, (b) =>
+    return call(`Draft a new email in ${account}`, account, (b) =>
         b.sendOutlookEmail({
             ...content,
             emailAccount: account,
@@ -419,13 +489,13 @@ export async function draftEmail(account: string, content: NewEmailContent): Pro
 }
 
 /**
- * The one call here that sends mail: drafts in `account`, each by the id Outlook
- * gave it when this app drafted it. Only a Send node calls it, with the ids of
+ * The one call here that sends mail: drafts in `account`, each by the id it
+ * was given when this app drafted it. Only a Send node calls it, with the ids of
  * drafts made earlier in the same run, once a person has turned its sending on;
- * nothing calls the bridge's `sendAllDrafts`. An id Outlook cannot find — sent
+ * nothing calls the bridge's `sendAllDrafts`. An id no longer there — sent
  * or deleted by hand since — comes back in `failed`, saying so.
  */
 export async function sendDrafts(account: string, entryIds: readonly string[]): Promise<SendDraftsResult> {
     if (entryIds.length === 0) return {sent: 0, failed: []};
-    return call(`Send ${entryIds.length} draft(s) from ${account}`, (b) => b.sendDrafts(account, entryIds));
+    return call(`Send ${entryIds.length} draft(s) from ${account}`, account, (b) => b.sendDrafts(account, entryIds));
 }

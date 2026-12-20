@@ -51,7 +51,7 @@ can open and paste into a bug report wins over a database.
 ## The AI monitor
 
 A trace says what happened; the monitor says what to change. Tick **AI monitor → Review each run this trigger
-starts** on an Outlook Trigger, and every run that trigger starts, from a poll or a test run, brings the monitor in.
+starts** on a Mailbox Trigger, and every run that trigger starts, from a poll or a test run, brings the monitor in.
 The run's row says *monitor watching* while it is under way. Once the run ends, a model reads the whole trace against
 the flow the run read, with the skills and schemas its nodes used, and writes:
 

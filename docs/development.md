@@ -82,6 +82,15 @@ It starts the server against throwaway app data and workspaces in the temp direc
 client — make a workspace, build a flow, wire it, import a flow file, write, import and delete skills, queue and cancel
 a run, continue one, run a sub-flow, switch workspaces, export one, read the console — and prints a line per check.
 
+Flows over Gmail have one too, which costs nothing and reaches neither Google nor Outlook:
+
+```bash
+npm run gmailcheck
+```
+
+It puts a small Gmail, kept in memory, in place of Google, and runs the real watcher and engine over it: signing in, a flow
+that replies, sends and files, a trigger moved over from Outlook, and a sign-in that ends.
+
 ## Architecture
 
 ```
@@ -92,7 +101,7 @@ src/
 │  ├─ agents/   runs a step on Claude (Agent SDK), agy, Codex or Jev, then on its fallbacks; takes nothing from the app but its host
 │  ├─ tools/    the email-scoped MCP tools a run is handed, the workspace servers' tool lists, and a Tool's call
 │  ├─ mcp/      the app's own MCP server — LitPath as tools an agent can call
-│  ├─ outlook/  seam over @dawnlit/outlook-bridge
+│  ├─ outlook/  seam over @dawnlit/outlook-bridge, for Outlook and Gmail alike
 │  ├─ store/    the open workspace, its flows, skills and schemas, settings, run traces (files on disk)
 │  ├─ tray.ts   the system tray icon, which keeps LitPath running with no window open
 │  └─ ipc.ts    one handler per channel in shared/ipc.ts
@@ -115,7 +124,7 @@ parallelise is Outlook. It answers one call at a time — on Windows its COM aut
 script asking for the client while one is mid-call blocks until the first finishes, and if that one is slow the second
 burns its whole timeout waiting. So the poller, the inspector's folder lookup and a skill's `read_email` all funnel
 through one queue in `main/outlook/bridge.ts`: overlapping runs overlap while they are thinking, and take turns the
-moment they touch the mailbox.
+moment they touch the mailbox. Gmail answers several calls at once, so its mailboxes are left out of the queue.
 
 **The workspace's skills are handed over as a local plugin.** A run works in the workspace's folder with no Claude Code
 setting sources, so a workspace that is also a Claude Code project does not lend its steps its own settings and

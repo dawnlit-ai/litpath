@@ -89,6 +89,7 @@ import { SchemaDialog } from './SchemaDialog';
 import { SecretDialog } from './SecretDialog';
 import { PickFilter, PickGroup, StrandedGroup } from './PickGroup';
 import { type Library, SkillShelf } from './SkillLibrary';
+import { useGoogle } from '../google';
 import { type DataTokens, tint } from '../slotColors';
 import { fieldsOf } from '../schemaShape';
 
@@ -318,7 +319,8 @@ function TriggerFields({config, patch}: Edits<TriggerConfig>): JSX.Element {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
-    // Reading the mailbox drives Outlook over COM and takes a moment, so it only
+    const google = useGoogle();
+    // Listing the accounts can drive Outlook over COM and take a moment, so it only
     // happens while a trigger node is open in the inspector.
     useEffect(() => {
         let cancelled = false;
@@ -336,7 +338,7 @@ function TriggerFields({config, patch}: Edits<TriggerConfig>): JSX.Element {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [google]);
 
     const {account} = config;
     // Tagged with the account they were listed for, so another mailbox's folders are never ticked.
@@ -358,7 +360,7 @@ function TriggerFields({config, patch}: Edits<TriggerConfig>): JSX.Element {
         return () => {
             cancelled = true;
         };
-    }, [account, reread]);
+    }, [account, reread, google]);
     const listed = folders?.account === account ? folders.list : null;
     const failed = folderError?.account === account ? folderError.message : null;
 
@@ -372,11 +374,11 @@ function TriggerFields({config, patch}: Edits<TriggerConfig>): JSX.Element {
                         ? 'none chosen'
                         : `${config.account} · ${ticked === 0 ? 'no folders' : counted(ticked, 'folder')}`
                 }
-                info="The account comes from the Outlook client on this computer. A tick reads that folder alone; unticking one unticks the folders inside it too. A folder made later, by you or a rule, is read only once you tick it here."
+                info="The accounts are those of the Outlook client on this computer and those signed in to with Google in Settings → Mailboxes. A tick reads that folder alone; unticking one unticks the folders inside it too. A folder made later, by you or a rule, is read only once you tick it here."
             >
                 {error && <div className="err-banner">{error}</div>}
 
-                <Field label="Account" hint={loading ? 'Asking Outlook…' : undefined}>
+                <Field label="Account" hint={loading ? 'Asking for the accounts…' : undefined}>
                     <select value={config.account} onChange={(e) => patch({account: e.target.value})}>
                         <option value="">— choose an account —</option>
                         {accounts.map((a) => (
@@ -395,7 +397,7 @@ function TriggerFields({config, patch}: Edits<TriggerConfig>): JSX.Element {
                             ? 'Choose a mailbox to list its folders.'
                             : failed
                                 ? `Could not list the folders: ${failed}`
-                                : 'Asking Outlook for the folders…'
+                                : 'Asking for the folders…'
                     }
                     onChange={patch}
                 />
@@ -413,7 +415,7 @@ function TriggerFields({config, patch}: Edits<TriggerConfig>): JSX.Element {
                     `every ${config.pollSeconds} s · ${counted(config.lookbackDays, 'day')} back · ${config.maxPerPoll} a poll` +
                     (config.processBacklogOnStart ? ' · backlog too' : '')
                 }
-                info="How often the trigger asks Outlook for new mail, how far back it looks, and how many emails it takes each time."
+                info="How often the trigger looks for new mail, how far back it looks, and how many emails it takes each time."
             >
                 <div className="row">
                     <Field label="Poll every (s)">
@@ -553,7 +555,7 @@ function CategorizerFields({config, patch}: Edits<CategorizerConfig>): JSX.Eleme
                         ? `the full body, up to ${config.bodyMaxChars.toLocaleString()} characters`
                         : 'the sender, subject and a preview'
                 }
-                info="Without the full body, the model classifies on the sender, the subject and Outlook’s preview of the text, which is quicker and cheaper."
+                info="Without the full body, the model classifies on the sender, the subject and the mailbox’s preview of the text, which is quicker and cheaper."
             >
                 <label className="check">
                     <input
@@ -2105,7 +2107,8 @@ function ToolFields({
                         </optgroup>
                     ))}
                 </select>
-                {tool?.description && <div className="hint block tool-about" title={tool.description}>{tool.description}</div>}
+                {tool?.description &&
+                    <div className="hint block tool-about" title={tool.description}>{tool.description}</div>}
                 {named && !tool && !asking && (!home || home.tools) && (
                     <p className="hint err">
                         {home ? `${named.server} offers no tool called ${named.tool}.` : `There is no server ${named.server} in this workspace.`}
@@ -2164,7 +2167,8 @@ function ToolFields({
                     </datalist>
                     {!available && <div className="hint block">{NO_FIELDS_YET}</div>}
                     {names.length === 0 && (
-                        <div className="hint block">{tool ? 'The tool takes nothing.' : 'What it takes shows once its server answers.'}</div>
+                        <div
+                            className="hint block">{tool ? 'The tool takes nothing.' : 'What it takes shows once its server answers.'}</div>
                     )}
                     {names.map((name) => (
                         <ArgumentRow
@@ -2206,7 +2210,10 @@ function ToolFields({
                     />
                 </Field>
                 <datalist id={`${fieldList}-answer`}>
-                    {ruleFields(shelf.schemas, new Map([['answer', {kind: 'json', schema: config.schema}]])).map(({field}) => (
+                    {ruleFields(shelf.schemas, new Map([['answer', {
+                        kind: 'json',
+                        schema: config.schema
+                    }]])).map(({field}) => (
                         <option key={field} value={field.slice('answer.'.length)}/>
                     ))}
                 </datalist>
@@ -2215,17 +2222,19 @@ function ToolFields({
     );
 }
 
-/** A list Outlook gives, asked for once while the node is open: it drives Outlook and takes a moment. */
-interface OutlookList {
-    /** Null until Outlook answers. */
+/** A list the mailboxes give, asked for while the node is open: it can drive Outlook and take a moment. */
+interface MailboxList {
+    /** Null until it is answered. */
     list: string[] | null;
     error: string | null;
 }
 
-function useOutlookList(ask: () => Promise<string[]>): OutlookList {
-    const [state, setState] = useState<OutlookList>({list: null, error: null});
+/** Asked again when `about` changes: what the list is of, or which mailboxes are Gmail's. */
+function useMailboxList(ask: () => Promise<string[]>, about: unknown[]): MailboxList {
+    const [state, setState] = useState<MailboxList>({list: null, error: null});
     useEffect(() => {
         let cancelled = false;
+        setState({list: null, error: null});
         ask().then(
             (list) => {
                 if (!cancelled) setState({list, error: null});
@@ -2237,32 +2246,31 @@ function useOutlookList(ask: () => Promise<string[]>): OutlookList {
         return () => {
             cancelled = true;
         };
-        // Asked once: what Outlook lists does not change with the node.
-    }, []);
+    }, about);
     return state;
 }
 
-/** What a field over an Outlook list says under it while the list is not in. */
-const outlookHint = ({list, error}: OutlookList, what: string): string | undefined =>
-    error ? `Could not list the ${what}: ${error}` : list ? undefined : 'Asking Outlook…';
+/** What a field over such a list says under it while the list is not in. */
+const listHint = ({list, error}: MailboxList, what: string): string | undefined =>
+    error ? `Could not list the ${what}: ${error}` : list ? undefined : 'Asking…';
 
 /**
- * A choice among what Outlook lists, `none` being the empty one. A value saved
- * before, which Outlook no longer lists, stays chosen and says so, rather than
+ * A choice among what is listed, `none` being the empty one. A value saved
+ * before, which is no longer listed, stays chosen and says so, rather than
  * quietly turning into none.
  */
-function OutlookSelect({value, outlook, none, onChange}: {
+function ListSelect({value, options, none, onChange}: {
     value: string;
-    outlook: OutlookList;
+    options: MailboxList;
     none: string;
     onChange: (value: string) => void;
 }): JSX.Element {
-    const listed = outlook.list ?? [];
+    const listed = options.list ?? [];
     const kept = value !== '' && !listed.includes(value);
     return (
         <select value={value} onChange={(e) => onChange(e.target.value)}>
             <option value="">{none}</option>
-            {kept && <option value={value}>{outlook.list ? `${value} (not in Outlook)` : value}</option>}
+            {kept && <option value={value}>{options.list ? `${value} (not found)` : value}</option>}
             {listed.map((v) => (
                 <option key={v} value={v}>
                     {v}
@@ -2282,8 +2290,9 @@ function CreateEmailFields({
     nodeId: string;
     available: Available | undefined;
 }): JSX.Element {
-    const accounts = useOutlookList(() => window.api.outlook.accounts());
-    const signatures = useOutlookList(() => window.api.outlook.signatures());
+    const google = useGoogle();
+    const accounts = useMailboxList(() => window.api.outlook.accounts(), [google]);
+    const signatures = useMailboxList(() => window.api.outlook.signatures(config.account), [google, config.account]);
     const fresh = config.mode === 'new';
     const fieldsInfo = 'A field an earlier node filled, in braces, is written in by the run: {{shipment.agent_email}}.';
     const template = config.template.trim();
@@ -2300,8 +2309,8 @@ function CreateEmailFields({
                 }
                 info={
                     fresh
-                        ? 'It only drafts: the email waits in Outlook’s Drafts for a person, or a Send node after it, to send. LitPath keeps a record of each draft, so this node drafts one new email per email that reaches it: a later run leaves by Already drafted.'
-                        : 'It only drafts: the reply waits in Outlook’s Drafts for a person, or a Send node after it, to send. LitPath keeps a record of each draft, so an email gets one reply from a flow, whichever of its Create email nodes a later run reaches: that one leaves by Already drafted. Which reply an email gets, if any, is decided before it, by a Switch.'
+                        ? 'It only drafts: the email waits in Drafts for a person, or a Send node after it, to send. LitPath keeps a record of each draft, so this node drafts one new email per email that reaches it: a later run leaves by Already drafted.'
+                        : 'It only drafts: the reply waits in Drafts for a person, or a Send node after it, to send. LitPath keeps a record of each draft, so an email gets one reply from a flow, whichever of its Create email nodes a later run reaches: that one leaves by Already drafted. Which reply an email gets, if any, is decided before it, by a Switch.'
                 }
             >
                 <Field label="Drafts">
@@ -2354,24 +2363,24 @@ function CreateEmailFields({
                 summary={`${config.account || 'the account the email came to'} · ${
                     config.signature ? `signed ${config.signature}` : 'no signature'
                 }`}
-                info="The Outlook account it drafts from: its Templates folder holds the template, the draft waits in its Drafts, and a Send after this node sends it from there. Outlook keeps one set of signatures for all its accounts, so every one is offered whichever account is chosen."
+                info="The account it drafts from: its Templates folder holds the template, the draft waits in its Drafts, and a Send after this node sends it from there. Outlook keeps one set of signatures for all its accounts; a Gmail mailbox’s are its own, each named by the address it signs for."
             >
-                <Field label="Account" hint={outlookHint(accounts, 'accounts')}>
-                    <OutlookSelect
+                <Field label="Account" hint={listHint(accounts, 'accounts')}>
+                    <ListSelect
                         value={config.account}
-                        outlook={accounts}
+                        options={accounts}
                         none="The account the email came to"
                         onChange={(account) => patch({account})}
                     />
                 </Field>
                 <Field
                     label="Signature"
-                    hint={outlookHint(signatures, 'signatures')}
-                    info="An Outlook signature, put in the template’s {{SIGNATURE}}, or below its text when it has none. A template with {{SIGNATURE}} needs one."
+                    hint={listHint(signatures, 'signatures')}
+                    info="A signature kept in Outlook or Gmail, put in the template’s {{SIGNATURE}}, or below its text when it has none. A template with {{SIGNATURE}} needs one."
                 >
-                    <OutlookSelect
+                    <ListSelect
                         value={config.signature}
-                        outlook={signatures}
+                        options={signatures}
                         none="(none)"
                         onChange={(signature) => patch({signature})}
                     />
@@ -2447,7 +2456,7 @@ function SendFields({
                     `${config.drafts.length === 0 ? 'no drafts' : together(config.drafts)} · ` +
                     (config.sending ? 'sending on' : 'sending off')
                 }
-                info="It sends only the drafts this run made, by the ids in the slots ticked here, and records each send so the same draft is never sent twice. Only Draft slots every path here fills are offered; a slot whose Create email left by Already drafted holds no draft of this run’s and is passed over. A draft held back by an earlier run is not sent by a later one: send it by hand in Outlook."
+                info="It sends only the drafts this run made, by the ids in the slots ticked here, and records each send so the same draft is never sent twice. Only Draft slots every path here fills are offered; a slot whose Create email left by Already drafted holds no draft of this run’s and is passed over. A draft held back by an earlier run is not sent by a later one: send it by hand from Drafts."
             >
                 <SlotTicks
                     offered={offered}
@@ -2469,7 +2478,7 @@ function SendFields({
                 <div className={config.sending ? 'hint warn' : 'hint'}>
                     {config.sending
                         ? 'On: a polled run sends the drafts this run made, and leaves by Sent. A test run still holds them back and leaves by Held.'
-                        : 'Off: the drafts wait in Outlook’s Drafts for a person, and the run leaves by Held, saying who each would have gone to.'}
+                        : 'Off: the drafts wait in Drafts for a person, and the run leaves by Held, saying who each would have gone to.'}
                 </div>
             </Section>
 
@@ -2502,7 +2511,7 @@ function MoveEmailFields({
             <Section
                 title="Folder"
                 summary={path || 'none yet'}
-                info="The folder’s path from the top of the mailbox: Inbox › Processed is the Processed folder in the Inbox, Processed alone the one beside the Inbox, at the top of the mailbox. Pick it from the mailbox’s folders, or find one by name; a name no folder has yet is offered too, and Outlook creates that folder the first time an email is filed there. The email is filed in the mailbox it came to. The pencil types the path instead, to write in a field an earlier node filled, in braces: Inbox\Processed\{{shipment.client}}. Moving an email gives it a new id, but a trigger watching more than one folder knows an email by sender, time and subject, so filing it from one watched folder into another does not run it a second time."
+                info="The folder’s path from the top of the mailbox: Inbox › Processed is the Processed folder in the Inbox, Processed alone the one beside the Inbox, at the top of the mailbox. Pick it from the mailbox’s folders, or find one by name; a name no folder has yet is offered too, and that folder is created the first time an email is filed there. The email is filed in the mailbox it came to. The pencil types the path instead, to write in a field an earlier node filled, in braces: Inbox\Processed\{{shipment.client}}. Moving an email gives it a new id, but a trigger watching more than one folder knows an email by sender, time and subject, so filing it from one watched folder into another does not run it a second time."
             >
                 <MailboxFolderPicker
                     key={nodeId}
@@ -2518,7 +2527,7 @@ function MoveEmailFields({
                 value={config.output}
                 optional
                 onChange={(output) => patch({output})}
-                info="Later nodes read whether it moved the email, and which folder Outlook put it in, by this slot’s name. Leave it blank to fill nothing."
+                info="Later nodes read whether it moved the email, and which folder it went to, by this slot’s name. Leave it blank to fill nothing."
             />
         </>
     );

@@ -48,7 +48,11 @@ async function everyTool(client: Client): Promise<McpServerTool[]> {
     let cursor: string | undefined;
     do {
         const page = await client.listTools(cursor === undefined ? undefined : {cursor});
-        all.push(...page.tools.map((t) => ({name: t.name, description: t.description ?? '', inputSchema: t.inputSchema})));
+        all.push(...page.tools.map((t) => ({
+            name: t.name,
+            description: t.description ?? '',
+            inputSchema: t.inputSchema
+        })));
         cursor = page.nextCursor;
     } while (cursor);
     return all.sort((a, b) => a.name.localeCompare(b.name));

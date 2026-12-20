@@ -925,7 +925,7 @@ async function runCreateEmail(ctx: NodeContext, config: CreateEmailConfig): Prom
             result.detail,
             `Signature: ${signature || '(none)'}`,
             ...filledIn,
-            `Draft id: ${result.draftEntryId || '(Outlook did not say)'}`,
+            `Draft id: ${result.draftEntryId || `(${outlook.mailApp(account)} did not say)`}`,
         ].join('\n'),
     });
 
@@ -1021,7 +1021,7 @@ async function runSend(ctx: NodeContext, config: SendConfig): Promise<NodeOutcom
         } else if (!draft.draftEntryId) {
             failed.push({
                 to: draft.to,
-                why: `Outlook gave the draft in ${slot} no id it could be told apart by, so it waits in Drafts for a person to send`,
+                why: `${outlook.mailApp(ctx.email.ref.account)} gave the draft in ${slot} no id it could be told apart by, so it waits in Drafts for a person to send`,
             });
         } else if (ready.some((r) => r.id === draft.draftEntryId)) {
             passed.push(`${slot}: the same draft as one named before it`);
@@ -1074,10 +1074,10 @@ async function runSend(ctx: NodeContext, config: SendConfig): Promise<NodeOutcom
         try {
             const result = await outlook.sendDrafts(account, ids);
             outlookSent += result.sent;
-            for (const f of result.failed) refused.set(f.entryId, `Outlook did not send it: ${f.error}`);
+            for (const f of result.failed) refused.set(f.entryId, `${outlook.mailApp(account)} did not send it: ${f.error}`);
         } catch (e) {
             // Outlook may have sent some before it stopped: the Sent Items folder says which.
-            const message = `Outlook stopped while sending from ${account}: ${errorMessage(e)}. Check Sent Items before sending the rest by hand.`;
+            const message = `${outlook.mailApp(account)} stopped while sending from ${account}: ${errorMessage(e)}. Check Sent Items before sending the rest by hand.`;
             for (const id of ids) refused.set(id, message);
         }
     }
@@ -1095,7 +1095,7 @@ async function runSend(ctx: NodeContext, config: SendConfig): Promise<NodeOutcom
             ...sent.map((r) => `Sent to ${r.to} (${r.slot}, draft ${r.id})`),
             ...notes,
             ...ready.filter((r) => refused.has(r.id)).map((r) => `Not sent to ${r.to}: ${refused.get(r.id)}`),
-            ...(outlookSent === sent.length ? [] : [`Outlook counted ${outlookSent} sent`]),
+            ...(outlookSent === sent.length ? [] : [`${outlookSent} counted as sent by the mailbox`]),
         ].join('\n'),
     });
 
@@ -1185,7 +1185,7 @@ async function runMoveEmail(ctx: NodeContext, config: MoveEmailConfig): Promise<
         return {outPort: 'error', summary: message, error: message, provided: handOn({folder, why: message})};
     }
     if (result.moved === 0) {
-        const reason = result.failed.map((f) => f.error).join('; ') || 'Outlook did not move the email';
+        const reason = result.failed.map((f) => f.error).join('; ') || `${outlook.mailApp(ctx.email.ref.account)} did not move the email`;
         const message = `Could not move the email to ${folder}: ${reason}`;
         return {
             outPort: 'error',
@@ -1208,7 +1208,7 @@ async function runMoveEmail(ctx: NodeContext, config: MoveEmailConfig): Promise<
         label: `move_email → ${where}${created}`,
         detail: newId
             ? undefined
-            : 'Outlook did not say which message the email became in that folder, so a later step that reads, replies to or files it may not find it there.',
+            : `${outlook.mailApp(ctx.email.ref.account)} did not say which message the email became in that folder, so a later step that reads, replies to or files it may not find it there.`,
     });
     const why = `Moved to ${where}${created}`;
     return {

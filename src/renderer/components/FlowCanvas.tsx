@@ -49,6 +49,7 @@ import {
 import { estimateBox, type NodeBox, tidyLayout, type XY } from '@shared/layout';
 import type { MonitorFinding, Pass, PassUnderWay } from '@shared/trace';
 import type { OutlookDrag } from '@shared/ipc';
+import { isGmail, useGoogle } from '../google';
 import { activity } from '../activity';
 import { type DataTokens, tint } from '../slotColors';
 import { ContextMenu, type MenuItem } from './ContextMenu';
@@ -536,6 +537,7 @@ export function FlowCanvas({
             .then((list) => (offered.current = list))
             .catch(() => undefined);
     }, []);
+    const google = useGoogle();
     /** The trigger a dragged email is over. Only read while `mailDrag` holds. */
     const [dropTarget, setDropTarget] = useState<string | null>(null);
     /** Something from outside the app is being dragged over the canvas — an email out of Outlook, most likely. */
@@ -544,7 +546,8 @@ export function FlowCanvas({
     const [menu, setMenu] = useState<{ node: FlowNode; x: number; y: number } | null>(null);
     /** What right-clicking a node offers: a trigger runs an email, and a node the selected run visited continues it. */
     const menuItems = (node: FlowNode): MenuItem[] => [
-        ...(node.kind === 'trigger.outlook'
+        // Only of a mailbox Outlook has: Gmail has no selected email to ask for.
+        ...(node.config.kind === 'trigger.outlook' && !isGmail(google, node.config.account)
             ? [{label: 'Run the email selected in Outlook', onSelect: () => onRunOutlookSelected(node.id)}]
             : []),
         ...(node.config.kind === 'subflow' && node.config.flow
@@ -853,7 +856,7 @@ export function FlowCanvas({
             {flow.nodes.length === 0 && (
                 <div className="canvas-empty">
                     <div className="empty">
-                        Nothing on the canvas yet. Drag an <b>Outlook Trigger</b> in from the left to
+                        Nothing on the canvas yet. Drag a <b>Mailbox Trigger</b> in from the left to
                         say which mailbox this flow watches — a flow can hold several, or none at all.
                     </div>
                 </div>

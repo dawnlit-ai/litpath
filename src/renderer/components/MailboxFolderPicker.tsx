@@ -2,6 +2,7 @@ import type { CSSProperties, JSX } from 'react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { movePath } from '@shared/flow';
 import type { MailboxFolderOption } from '@shared/ipc';
+import { onMailboxes, useGoogle } from '../google';
 
 /** A path as Outlook would find it: no mailbox, one kind of separator, any case. */
 const folderKey = (path: string): string =>
@@ -10,22 +11,32 @@ const folderKey = (path: string): string =>
 const segments = (path: string): string[] =>
     movePath(path).split(/[\\/]+/).map((s) => s.trim()).filter(Boolean);
 
-// ── Outlook, asked once per mailbox ──────────────────────────────────────
+// ── The mailboxes, each asked once ───────────────────────────────────────
 
 /** Each mailbox's folders as last listed, so selecting a node again does not wait on Outlook. */
 const listings = new Map<string, MailboxFolderOption[]>();
-let outlookAccounts: string[] | null = null;
+let allAccounts: string[] | null = null;
 
-/** The mailboxes to list from: the flow's triggers', else every one Outlook has. Null while Outlook is asked. */
+/** A mailbox read through another app, or Outlook switched on or off, lists afresh. */
+function forget(): void {
+    listings.clear();
+    allAccounts = null;
+}
+
+onMailboxes(forget);
+window.api.on.settings(forget);
+
+/** The mailboxes to list from: the flow's triggers', else every one there is. Null while they are asked for. */
 function useMailboxes(accounts: string[]): string[] | null {
-    const [all, setAll] = useState<string[] | null>(outlookAccounts);
+    const [all, setAll] = useState<string[] | null>(allAccounts);
     const needed = accounts.length === 0;
+    const google = useGoogle();
     useEffect(() => {
-        if (!needed || outlookAccounts) return;
+        if (!needed || allAccounts) return;
         let cancelled = false;
         window.api.outlook.accounts().then(
             (list) => {
-                outlookAccounts = list;
+                allAccounts = list;
                 if (!cancelled) setAll(list);
             },
             () => {
@@ -35,7 +46,7 @@ function useMailboxes(accounts: string[]): string[] | null {
         return () => {
             cancelled = true;
         };
-    }, [needed]);
+    }, [needed, google]);
     return needed ? all : accounts;
 }
 
@@ -51,6 +62,7 @@ function useMailboxFolders(mailbox: string): {
     const [error, setError] = useState<{ account: string; message: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const [reread, setReread] = useState(0);
+    const google = useGoogle();
     useEffect(() => {
         if (!mailbox) return;
         const cached = listings.get(mailbox);
@@ -77,7 +89,7 @@ function useMailboxFolders(mailbox: string): {
         return () => {
             cancelled = true;
         };
-    }, [mailbox, reread]);
+    }, [mailbox, reread, google]);
     return {
         // While a refresh is out, the folders listed before stay in sight.
         listed: listing?.account === mailbox ? listing.list : (mailbox && listings.get(mailbox)) || null,
@@ -343,10 +355,10 @@ export function MailboxFolderPicker({id, accounts, value, fields, onChange}: {
 
     const note =
         mailboxes === null
-            ? 'Asking Outlook for its mailboxes…'
+            ? 'Asking for the mailboxes…'
             : !mailbox
-                ? 'Outlook lists no mailbox to pick a folder from.'
-                : 'Asking Outlook for the folders…';
+                ? 'There is no mailbox to pick a folder from.'
+                : 'Asking for the folders…';
 
     return (
         <div className="field">
@@ -394,7 +406,7 @@ export function MailboxFolderPicker({id, accounts, value, fields, onChange}: {
                         {path ? <Crumbs path={path}/> :
                             <span className="folder-crumbs placeholder">Choose a folder…</span>}
                         {isNew && <span className="folder-badge"
-                                        title="Outlook creates it the first time an email is filed there">new</span>}
+                                        title="Created the first time an email is filed there">new</span>}
                         <span className="folder-caret"><Chevron down/></span>
                     </button>
                 )}
@@ -417,7 +429,7 @@ export function MailboxFolderPicker({id, accounts, value, fields, onChange}: {
             </div>
             {isNew && (
                 <div className="hint">
-                    {mailbox} has no {segments(path).join(' › ')} yet: Outlook creates it the first time an email is
+                    {mailbox} has no {segments(path).join(' › ')} yet: it is created the first time an email is
                     filed there.
                 </div>
             )}
@@ -561,7 +573,7 @@ function FolderPopover({
             <div className="folder-pop-note">{note}</div>
         );
     } else if (listed.length === 0 && !offered) {
-        body = <div className="folder-pop-note">Outlook lists no mail folders in this mailbox.</div>;
+        body = <div className="folder-pop-note">This mailbox has no mail folders.</div>;
     } else if (total === 0) {
         body = <div className="folder-pop-note">Nothing matches.</div>;
     }
