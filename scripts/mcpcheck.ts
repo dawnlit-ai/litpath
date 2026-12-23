@@ -1240,6 +1240,77 @@ async function main(): Promise<void> {
     check('exporting again writes over the last', unzipped(exportWorkspace(join(home, 'shared-out.zip'))).size === inZip.size);
     openWorkspace(root);
 
+    // A workbook an email carries is saved as CSV for Read, which cannot open one. It comes from outside, so one made to
+    // freeze the app or use up its memory has to be refused, or read for the little it holds, and at once.
+    const {saveWorkbookAsCsv} = await import('../src/main/tools/workbook');
+    const {zip} = await import('../src/main/zip');
+    const officeType = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const readBook = async (sheets: string, sheetXml: string, strings = '', styles = '') => {
+        const dir = mkdtempSync(join(data, 'workbook-'));
+        const path = join(dir, 'book.xlsx');
+        const parts = {
+            '_rels/.rels': `<Relationships><Relationship Id="r1" Type="${officeType}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+            'xl/workbook.xml': `<workbook><sheets>${sheets}</sheets></workbook>`,
+            'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="s1" Type="${officeType}/worksheet" Target="sheet.xml"/>`
+                + `<Relationship Id="t1" Type="${officeType}/sharedStrings" Target="strings.xml"/>`
+                + `<Relationship Id="t2" Type="${officeType}/styles" Target="styles.xml"/></Relationships>`,
+            'xl/sheet.xml': `<worksheet><sheetData>${sheetXml}</sheetData></worksheet>`,
+            'xl/strings.xml': `<sst>${strings}</sst>`,
+            'xl/styles.xml': `<styleSheet>${styles}</styleSheet>`,
+        };
+        const modified = new Date();
+        writeFileSync(path, zip(Object.entries(parts).map(([name, xml]) => ({
+            name,
+            data: Buffer.from(xml),
+            modified,
+            mode: 0o644
+        }))));
+        const saved = await saveWorkbookAsCsv(path);
+        return {...saved, csv: saved.sheets.map((s) => readFileSync(s.path, 'utf8'))};
+    };
+    const oneSheet = '<sheet name="Rates" r:id="s1"/>';
+
+    const rates = await readBook(
+        `${oneSheet}<sheet name="Old" state="hidden" r:id="s1"/>`,
+        '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="C1" t="s"><v>1</v></c></row>'
+        + '<row r="3"><c r="A3" t="s"><v>2</v></c><c r="B3" s="1"><v>0.35</v></c><c r="C3" s="2"><v>1349</v></c><c r="D3" s="3"><v>46027</v></c></row>',
+        '<si><t>Port</t></si><si><r><t>Rate, </t></r><r><t>all in</t></r></si><si><t>Savannah\nGA</t></si>',
+        '<numFmts><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts>'
+        + '<cellXfs><xf numFmtId="0"/><xf numFmtId="9"/><xf numFmtId="164"/><xf numFmtId="14"/></cellXfs>'
+        + '<dxfs><dxf><numFmt numFmtId="14" formatCode="0.00%"/></dxf></dxfs>',
+    );
+    const [header, blank, ...figures] = rates.csv[0]?.split('\n') ?? [];
+    check('a workbook is saved as CSV with every cell in its row and column', header === 'Port,,"Rate, all in"' && blank === '');
+    check(
+        'each cell as the sheet shows it, a date too where a table style has another format by the same id',
+        figures.join('\n') === '"Savannah\nGA",35%,"$1,349.00",2026-01-05\n',
+        JSON.stringify(figures),
+    );
+    check('and a hidden sheet is named, not saved', rates.sheets.length === 1 && rates.hidden.join() === 'Old');
+
+    const cell = '<c t="s"><v>0</v></c>';
+    const longText = `<si><t>${'x'.repeat(30_000)}</t></si>`;
+    const traps: Record<string, () => ReturnType<typeof readBook>> = {
+        'a row numbered a billion': () => readBook(oneSheet, `<row r="1000000000">${cell}</row>`, '<si><t>x</t></si>'),
+        'a long text in every column': () => readBook(oneSheet, `<row>${cell.repeat(16_384)}</row>`, longText),
+        'a sheet listed 100,000 times': () => readBook(oneSheet.repeat(100_000), ''),
+        'rows nothing closes': () => readBook(oneSheet, '<row>'.repeat(200_000)),
+        'phonetic guides nothing closes': () => readBook(oneSheet, '', `<si>${'<rPh>'.repeat(200_000)}</si>`),
+    };
+    for (const [what, trap] of Object.entries(traps)) {
+        const began = Date.now();
+        const outcome = await trap().then(
+            (r) => (r.csv.join('') === '\n' ? 'empty' : 'read'),
+            (e: unknown) => (e as Error).message,
+        );
+        const took = Date.now() - began;
+        check(
+            `a workbook with ${what} is dealt with at once`,
+            ['empty', 'it is too large to read'].includes(outcome) && took < 5000,
+            `${outcome}, ${took} ms`,
+        );
+    }
+
     // The console: what the app did outside any one run, this session's and a day's.
     check(
         'the console shows an agent’s calls',
