@@ -1,13 +1,11 @@
 import type {
-    EmailBodyResult,
-    InboxEmail,
+    Email,
     InboxFolderInfo,
     MoveEmailsResult,
     OutlookBridge,
     ReplyEmailParams,
     ReplyEmailResult,
     SavedAttachment,
-    SelectedEmail,
     SendDraftsResult,
     SendEmailParams,
     SendEmailResult,
@@ -32,13 +30,11 @@ import { gmailBridge, google } from './google';
 
 export { isGmail };
 
-type BridgeModule = typeof import('@dawnlit/outlook-bridge');
+let outlook: OutlookBridge | null = null;
 
-let mod: BridgeModule | null = null;
-
-async function bridge(): Promise<BridgeModule> {
-    mod ??= await import('@dawnlit/outlook-bridge');
-    return mod;
+async function outlookBridge(): Promise<OutlookBridge> {
+    outlook ??= (await import('@dawnlit/outlook-bridge')).createOutlookBridge();
+    return outlook;
 }
 
 /**
@@ -125,14 +121,14 @@ async function call<T>(label: string, account: string | null, work: (b: OutlookB
                 : 'Outlook is switched off in Settings → Mailboxes.',
         );
     }
-    const b = await bridge();
+    const b = await outlookBridge();
     return serialize(label, () => work(b));
 }
 
 /** Every mailbox: Outlook's, and those signed in to with Google. Without Outlook, the latter alone. */
 export async function getAccounts(): Promise<string[]> {
     const gmail = gmailMailboxes();
-    const inOutlook = await orNone(gmail.length > 0, () => call('List accounts', null, (b) => b.getOutlookAccounts()));
+    const inOutlook = await orNone(gmail.length > 0, () => call('List accounts', null, (b) => b.getAccounts()));
     const listed = new Set(inOutlook.map((a) => a.toLowerCase()));
     return [...inOutlook, ...gmail.filter((a) => !listed.has(a.toLowerCase()))];
 }
@@ -157,8 +153,8 @@ export async function getSignatures(account = ''): Promise<string[]> {
     const [mailbox] = account ? [account].filter(isGmail) : gmailMailboxes();
     const ofOutlook = account && mailbox
         ? []
-        : await orNone(!!mailbox, () => call('List signatures', null, (b) => b.listOutlookSignatures()));
-    const ofGmail = mailbox ? await call('List signatures', mailbox, (b) => b.listOutlookSignatures()) : [];
+        : await orNone(!!mailbox, () => call('List signatures', null, (b) => b.listSignatures()));
+    const ofGmail = mailbox ? await call('List signatures', mailbox, (b) => b.listSignatures()) : [];
     return [...new Set([...ofOutlook, ...ofGmail])];
 }
 
@@ -206,21 +202,16 @@ function underInbox(folderPath: string): string | null {
     return lower.endsWith('\\inbox') ? '' : null;
 }
 
-/** What an envelope is built from — a folder listing's row, a tree search's match, or Outlook's selection. */
-type ListedEmail = Pick<
-    InboxEmail,
-    | 'entryId'
-    | 'storeId'
-    | 'folderPath'
-    | 'subject'
-    | 'senderName'
-    | 'senderEmail'
-    | 'receivedTime'
-    | 'bodyPreview'
-    | 'attachmentNames'
->;
+/** How much of an email's text its envelope carries. */
+const PREVIEW_CHARS = 600;
 
-function toEnvelope(account: string, e: ListedEmail): EmailEnvelope {
+/** The start of an email's text, with the thread it quotes: a forward's own words may say nothing. */
+const previewOf = ({body, quoted}: Email): string => [body, quoted].filter(Boolean).join('\n\n').slice(0, PREVIEW_CHARS);
+
+/** What an envelope is built from: an email out of the bridge, or an envelope's own fields again. */
+type ListedEmail = Omit<Email, 'body' | 'quoted'>;
+
+function toEnvelope(account: string, e: ListedEmail, bodyPreview: string): EmailEnvelope {
     const ref: EmailRef = {
         entryId: e.entryId,
         storeId: e.storeId,
@@ -233,7 +224,7 @@ function toEnvelope(account: string, e: ListedEmail): EmailEnvelope {
         senderName: e.senderName,
         senderEmail: e.senderEmail,
         receivedTime: e.receivedTime,
-        bodyPreview: e.bodyPreview,
+        bodyPreview,
         attachmentNames: e.attachmentNames,
     };
 }
@@ -245,9 +236,9 @@ export async function readInbox(
     limit: number,
 ): Promise<EmailEnvelope[]> {
     const emails = await call(`Read ${account}${folder ? `\\${folder}` : ' Inbox'}`, account, (b) =>
-        b.readInboxEmails(account, {folder: folder || undefined, daysBack: lookbackDays, limit}),
+        b.listEmails(account, {folder: folder || undefined, daysBack: lookbackDays, limit, previewChars: PREVIEW_CHARS}),
     );
-    return emails.map((e) => toEnvelope(account, e));
+    return emails.map((e) => toEnvelope(account, e, previewOf(e)));
 }
 
 /**
@@ -272,9 +263,8 @@ export async function readScope(scope: MailScope, lookbackDays: number, limit: n
             const at = underInbox(m.folderPath);
             return at !== null && readsFolder(scope, at);
         })
-        .toSorted((x, y) => y.receivedTime.localeCompare(x.receivedTime))
         .slice(0, limit)
-        .map((m) => toEnvelope(account, {...m, bodyPreview: ''}));
+        .map((m) => toEnvelope(account, m, ''));
 }
 
 /** Letters and digits only, lower-cased: what survives of a subject in a file name or a column of text. */
@@ -343,7 +333,7 @@ export async function readSelected(account: string): Promise<EmailEnvelope> {
     return inMailbox(account, await readSelection());
 }
 
-async function readSelection(): Promise<SelectedEmail> {
+async function readSelection(): Promise<Email> {
     return call('Read the email selected in Outlook', null, (b) => b.readSelectedEmail());
 }
 
@@ -351,10 +341,9 @@ async function readSelection(): Promise<SelectedEmail> {
  * The selected email as a run's envelope. Any folder will do, but only in the
  * trigger's mailbox: a run replies from, and files into, the mailbox its email sits in.
  */
-async function inMailbox(account: string, selected: SelectedEmail): Promise<EmailEnvelope> {
-    const bodyPreview = selected.body.slice(0, 600);
+async function inMailbox(account: string, selected: Email): Promise<EmailEnvelope> {
     if (mailboxOf(selected.folderPath).toLowerCase() === account.toLowerCase()) {
-        return toEnvelope(account, {...selected, bodyPreview});
+        return toEnvelope(account, selected, previewOf(selected));
     }
 
     // A profile can open a mailbox under a display name rather than its address,
@@ -374,7 +363,7 @@ async function inMailbox(account: string, selected: SelectedEmail): Promise<Emai
             `"${subject}" from ${selected.senderEmail} ${where ? `is in ${where}, not` : "isn't in"} ${account} — the mailbox this trigger watches.`,
         );
     }
-    return toEnvelope(account, {...found, bodyPreview});
+    return toEnvelope(account, found, previewOf(selected));
 }
 
 /**
@@ -386,8 +375,8 @@ async function inMailbox(account: string, selected: SelectedEmail): Promise<Emai
 export async function refind(email: EmailEnvelope): Promise<EmailEnvelope> {
     const {ref} = email;
     try {
-        await readBody(ref, 1);
-        return toEnvelope(ref.account, {...email, ...ref});
+        await readBody(ref);
+        return toEnvelope(ref.account, {...email, ...ref}, email.bodyPreview);
     } catch {
         // Moved, deleted, or Outlook not answering: the search below says which.
     }
@@ -406,14 +395,12 @@ export async function refind(email: EmailEnvelope): Promise<EmailEnvelope> {
             `"${email.subject || '(no subject)'}" from ${email.senderEmail} is no longer in ${ref.account}'s Inbox or its folders.`,
         );
     }
-    return toEnvelope(ref.account, {...found, bodyPreview: email.bodyPreview});
+    return toEnvelope(ref.account, found, email.bodyPreview);
 }
 
-/** The sender's own text, plus the quoted thread below it with `includeQuoted`, each held to `maxChars`. */
-export async function readBody(ref: EmailRef, maxChars: number, includeQuoted = false): Promise<EmailBodyResult> {
-    return call(`Read a body in ${ref.account}`, ref.account, (b) =>
-        b.readEmailBody(ref, {maxChars, includeQuoted, maxQuotedChars: maxChars}),
-    );
+/** One email read whole: the sender's own text in `body`, and the thread quoted below it in `quoted`. */
+export async function readBody(ref: EmailRef): Promise<Email> {
+    return call(`Read a body in ${ref.account}`, ref.account, (b) => b.readEmailBody(ref));
 }
 
 export async function saveAttachments(
@@ -428,7 +415,7 @@ export async function saveAttachments(
 
 export async function moveEmail(ref: EmailRef, folder: string): Promise<MoveEmailsResult> {
     return call(`Move an email to ${folder}`, ref.account, (b) =>
-        b.moveOutlookEmails(ref.account, [ref.entryId], folder, {createIfMissing: true}),
+        b.moveEmails(ref.account, [ref.entryId], folder, {createIfMissing: true}),
     );
 }
 
@@ -436,15 +423,12 @@ export async function moveEmail(ref: EmailRef, folder: string): Promise<MoveEmai
  * What a reply says: a body written for it, or a template email saved in the
  * mailbox. Where it goes and whether it is sent are not the caller's to choose.
  */
-export type DraftContent = Omit<
-    ReplyEmailParams,
-    'emailAccount' | 'entryId' | 'storeId' | 'sendImmediately' | 'openDraftWindow'
->;
+export type DraftContent = Omit<ReplyEmailParams, 'as'>;
 
 /**
- * Always a draft: `sendImmediately` is hard-wired false, and no code path sets it
- * true. A flow proposes a reply; it is sent by a person, or by a Send node later
- * in the same run, through `sendDrafts` below, by the id this gives back.
+ * Always a draft: `as` is hard-wired to 'draft', and no code path asks for 'send'.
+ * A flow proposes a reply; it is sent by a person, or by a Send node later in the
+ * same run, through `sendDrafts` below, by the id this gives back.
  *
  * It is drafted in `account`, which may be another than the one the email came
  * to: that account's Templates folder gives the template, and it sends the reply.
@@ -456,14 +440,7 @@ export async function draftReply(ref: EmailRef, account: string, content: DraftC
         );
     }
     return call(`Draft a reply in ${account}`, account, (b) =>
-        b.replyOutlookEmail({
-            ...content,
-            emailAccount: account,
-            entryId: ref.entryId,
-            storeId: ref.storeId,
-            sendImmediately: false,
-            openDraftWindow: false,
-        }),
+        b.replyToEmail(account, ref, {...content, as: 'draft'}),
     );
 }
 
@@ -471,29 +448,24 @@ export async function draftReply(ref: EmailRef, account: string, content: DraftC
  * What a new email says and who it is to. Which mailbox it is drafted in, and
  * whether it is sent, are not the caller's to choose.
  */
-export type NewEmailContent = Omit<SendEmailParams, 'emailAccount' | 'sendImmediately' | 'openDraftWindow'>;
+export type NewEmailContent = Omit<SendEmailParams, 'as'>;
 
 /**
- * A new email, always a draft, as a reply is: `sendImmediately` is hard-wired
- * false here too. It is filed silently in `account`'s Drafts, which gives back its id.
+ * A new email, always a draft, as a reply is: `as` is hard-wired here too. It is
+ * filed silently in `account`'s Drafts, which gives back its id.
  */
 export async function draftEmail(account: string, content: NewEmailContent): Promise<SendEmailResult> {
     return call(`Draft a new email in ${account}`, account, (b) =>
-        b.sendOutlookEmail({
-            ...content,
-            emailAccount: account,
-            sendImmediately: false,
-            openDraftWindow: false,
-        }),
+        b.sendEmail(account, {...content, as: 'draft'}),
     );
 }
 
 /**
  * The one call here that sends mail: drafts in `account`, each by the id it
  * was given when this app drafted it. Only a Send node calls it, with the ids of
- * drafts made earlier in the same run, once a person has turned its sending on;
- * nothing calls the bridge's `sendAllDrafts`. An id no longer there — sent
- * or deleted by hand since — comes back in `failed`, saying so.
+ * drafts made earlier in the same run, once a person has turned its sending on.
+ * An id no longer there — sent or deleted by hand since — comes back in `failed`,
+ * saying so.
  */
 export async function sendDrafts(account: string, entryIds: readonly string[]): Promise<SendDraftsResult> {
     if (entryIds.length === 0) return {sent: 0, failed: []};

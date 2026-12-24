@@ -100,25 +100,24 @@ export function createEmailToolServer(ctx: EmailToolContext) {
         async ({maxChars, includeQuoted}) => {
             const limit = maxChars ?? 50_000;
             const withQuoted = includeQuoted === true;
-            const result = await outlook.readBody(email.ref, limit, withQuoted);
+            const whole = await outlook.readBody(email.ref);
+            const {body, quoted, attachmentNames} = whole;
             log(
                 'read_email',
-                `${result.bodyLength} characters${withQuoted ? ` + ${result.quotedLength} quoted` : ''}, ${result.attachmentCount} attachment(s)`,
+                `${body.length} characters${withQuoted ? ` + ${quoted.length} quoted` : ''}, ${attachmentNames.length} attachment(s)`,
             );
             const lines = [
-                ...emailHeader(result, email.ref.account),
+                ...emailHeader(whole, email.ref.account),
                 `Outlook reference: mailbox ${email.ref.account}, folder ${email.ref.folderPath}, entryId ${email.ref.entryId}, storeId ${email.ref.storeId}`,
             ];
-            if (result.truncated) lines.push(`(body truncated at ${limit} characters)`);
-            lines.push('', result.body);
+            if (body.length > limit) lines.push(`(body truncated at ${limit} characters)`);
+            lines.push('', body.slice(0, limit));
             if (withQuoted) {
-                const cut = result.quotedLength > result.quotedOriginal.length
-                    ? ` (first ${result.quotedOriginal.length} of ${result.quotedLength} characters)`
-                    : '';
+                const cut = quoted.length > limit ? ` (first ${limit} of ${quoted.length} characters)` : '';
                 lines.push(
                     '',
                     `--- Quoted thread${cut} ---`,
-                    result.quotedOriginal || '(no quoted thread found below the reply)',
+                    quoted.slice(0, limit) || '(no quoted thread found below the reply)',
                 );
             }
             return ok(lines.join('\n'));

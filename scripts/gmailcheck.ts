@@ -184,6 +184,11 @@ async function main(): Promise<void> {
     add('in the Inbox', 'INBOX', 40);
     const both = await outlook.readScope({account: ME, folders: ['', 'CARRIER\\CMA']}, 1, 10);
     check('several folders are read as one', both.map((e) => e.subject).join() === 'in CMA,in the Inbox', both);
+    const forward = add('FW: rate', 'INBOX', 50, '<p>FYI</p><p>From: Jo &lt;jo@example.com&gt;<br>Sent: Monday</p><p>$900 all in</p>');
+    const listed = (await outlook.readInbox(ME, '', 1, 10)).find((e) => e.ref.entryId === forward.id)!;
+    check('a preview shows what an email forwards', /^FYI\s[^]*\$900 all in$/.test(listed.bodyPreview), listed.bodyPreview);
+    const whole = await outlook.readBody(listed.ref);
+    check('read whole, the sender’s own words come apart from it', whole.body === 'FYI' && whole.quoted.endsWith('$900 all in'), whole);
     check('a mailbox that is neither says so', (await why(outlook.readInbox('else@example.com', '', 1, 1))).includes('Settings → Mailboxes'));
     check('nothing is taken for it from Outlook’s window', (await why(outlook.readSelected(ME))).includes('Test run'));
     check('another app’s account cannot reply to its email',

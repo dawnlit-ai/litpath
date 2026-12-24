@@ -258,10 +258,10 @@ function lostSkills(skills: string[]): NodeOutcome | null {
  * there is with the nodes after it.
  */
 async function readBody(ctx: NodeContext, maxChars: number): Promise<string> {
-    const result = await outlook.readBody(ctx.email.ref, maxChars);
-    if (!result.truncated) ctx.email.body = result.body;
-    ctx.onEvent({at: now(), type: 'outlook', label: `Read body (${result.bodyLength} characters)`});
-    return result.body;
+    const {body} = await outlook.readBody(ctx.email.ref);
+    if (body.length <= maxChars) ctx.email.body = body;
+    ctx.onEvent({at: now(), type: 'outlook', label: `Read body (${body.length} characters)`});
+    return body.slice(0, maxChars);
 }
 
 // ── Trigger ──────────────────────────────────────────────────────────────
