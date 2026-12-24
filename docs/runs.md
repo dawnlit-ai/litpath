@@ -98,3 +98,10 @@ lines — a poll that found nothing, an Outlook call that worked — are *debug*
 
 The window keeps the last 2,000 lines. Every line is also appended to `<userData>/workspace/logs/<date>.jsonl`, one file
 per day, kept for 14 days — **Folder** opens it, and **Clear** empties the window without touching the files.
+
+## Running in the background
+
+Closing LitPath's last window leaves it in the system tray (the menu bar on a Mac), still watching and finishing its
+runs. On Windows, so does minimising it. The dot on its icon is green while flows are watched, and amber while a run is
+under way. Click the icon to open LitPath again, or quit from its menu. **Settings → System tray** (**Menu bar** on a
+Mac) switches either off.
