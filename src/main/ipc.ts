@@ -29,7 +29,7 @@ import { getSettings, saveSettings } from './store/settingsStore';
 import { agentKeySource, setAgentKey } from './store/keyStore';
 import { forgetMailbox, onGoogleChange, setGoogleClient } from './store/googleStore';
 import * as outlook from './outlook/bridge';
-import { google, status as googleStatus } from './outlook/google';
+import { gmailBridge, status as googleStatus } from './outlook/google';
 import { agents } from './agentHost';
 import { listServerTools } from './tools/serverTools';
 import { Watcher } from './engine/watcher';
@@ -429,11 +429,11 @@ export function registerIpc(): void {
     });
     handle(IPC.googleSignIn, async (address?: string) => {
         requireNoRuns('signing in to a mailbox');
-        await (await google()).signIn(address);
+        await (await gmailBridge()).signIn(address);
         showSettings();
         return googleStatus();
     });
-    handle(IPC.googleCancelSignIn, async () => (await google()).cancelSignIn());
+    handle(IPC.googleCancelSignIn, async () => (await gmailBridge()).cancelSignIn());
     handle(IPC.googleRemove, (address: string) => {
         requireNoRuns('taking a mailbox off');
         forgetMailbox(address);

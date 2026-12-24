@@ -1173,9 +1173,7 @@ async function runMoveEmail(ctx: NodeContext, config: MoveEmailConfig): Promise<
     let result: {
         folderPath: string;
         folderCreated: boolean;
-        moved: number;
-        /** Optional: a bridge built before it said so gives none. */
-        movedEmails?: { entryId: string; newEntryId: string }[];
+        movedEmails: { entryId: string; newEntryId: string }[];
         failed: { error: string }[];
     };
     try {
@@ -1184,7 +1182,7 @@ async function runMoveEmail(ctx: NodeContext, config: MoveEmailConfig): Promise<
         const message = `Could not move the email to ${folder}: ${errorMessage(e)}`;
         return {outPort: 'error', summary: message, error: message, provided: handOn({folder, why: message})};
     }
-    if (result.moved === 0) {
+    if (result.movedEmails.length === 0) {
         const reason = result.failed.map((f) => f.error).join('; ') || `${outlook.mailApp(ctx.email.ref.account)} did not move the email`;
         const message = `Could not move the email to ${folder}: ${reason}`;
         return {
@@ -1199,7 +1197,7 @@ async function runMoveEmail(ctx: NodeContext, config: MoveEmailConfig): Promise<
     const created = result.folderCreated ? ' (folder created)' : '';
     // Filing rewrites the email's id, so the steps after this one, and a rerun of
     // this run, reach it by the id it has now.
-    const newId = result.movedEmails?.find((m) => m.entryId === ctx.email.ref.entryId)?.newEntryId;
+    const newId = result.movedEmails.find((m) => m.entryId === ctx.email.ref.entryId)?.newEntryId;
     ctx.email.ref.folderPath = where;
     if (newId) ctx.email.ref.entryId = newId;
     ctx.onEvent({

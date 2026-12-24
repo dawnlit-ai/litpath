@@ -1,6 +1,5 @@
 import type {
     Email,
-    InboxFolderInfo,
     MoveEmailsResult,
     OutlookBridge,
     ReplyEmailParams,
@@ -17,7 +16,7 @@ import { errorMessage } from '@shared/util';
 import { log } from '../log';
 import { gmailMailboxes, isGmail } from '../store/googleStore';
 import { getSettings } from '../store/settingsStore';
-import { gmailBridge, google } from './google';
+import { gmailBridge } from './google';
 
 /**
  * A thin seam over @dawnlit/outlook-bridge, which drives Outlook over COM on
@@ -107,11 +106,12 @@ export const mailApp = (account: string): string => (isGmail(account) ? 'Gmail' 
 async function call<T>(label: string, account: string | null, work: (b: OutlookBridge) => Promise<T>): Promise<T> {
     if (account !== null && isGmail(account)) {
         return timing('gmail', label, async () => {
-            const signedIn = await (await google()).accounts();
+            const gmail = await gmailBridge();
+            const signedIn = await gmail.getAccounts();
             if (!signedIn.some((a) => a.toLowerCase() === account.toLowerCase())) {
                 throw new Error(`The Google sign-in for ${account} has lapsed. Sign in to it again in Settings → Mailboxes.`);
             }
-            return work(await gmailBridge());
+            return work(gmail);
         })();
     }
     if (!getSettings().outlookEnabled) {
@@ -158,14 +158,9 @@ export async function getSignatures(account = ''): Promise<string[]> {
     return [...new Set([...ofOutlook, ...ofGmail])];
 }
 
-/**
- * The Inbox and every folder below it, depth-first. As deep as the bridge goes,
- * since a trigger can watch a folder at any depth.
- */
+/** The Inbox and every folder below it, depth-first: a trigger can watch a folder at any depth. */
 export async function listFolders(account: string): Promise<InboxFolderOption[]> {
-    const folders: InboxFolderInfo[] = await call(`List folders in ${account}`, account, (b) =>
-        b.listInboxFolders(account, {maxDepth: 10}),
-    );
+    const folders = await call(`List folders in ${account}`, account, (b) => b.listFolders(account));
     const options: InboxFolderOption[] = [{folderPath: '', relativePath: '', name: 'Inbox', depth: 0, itemCount: 0}];
     for (const f of folders) {
         options.push({
@@ -182,11 +177,11 @@ export async function listFolders(account: string): Promise<InboxFolderOption[]>
 /**
  * Every mail folder in a mailbox from its top, depth-first, each with its path
  * from there as a Move email stores it: `Inbox\Processed`, or `Processed` for a
- * folder beside the Inbox. As deep as the bridge goes.
+ * folder beside the Inbox.
  */
 export async function listMailboxFolders(account: string): Promise<MailboxFolderOption[]> {
-    const folders: InboxFolderInfo[] = await call(`List every folder in ${account}`, account, (b) =>
-        b.listInboxFolders(account, {from: 'mailbox', maxDepth: 10}),
+    const folders = await call(`List every folder in ${account}`, account, (b) =>
+        b.listFolders(account, {from: 'mailbox'}),
     );
     return folders.map((f) => ({path: movePath(f.folderPath), name: f.name, depth: f.depth, itemCount: f.itemCount}));
 }
@@ -206,7 +201,10 @@ function underInbox(folderPath: string): string | null {
 const PREVIEW_CHARS = 600;
 
 /** The start of an email's text, with the thread it quotes: a forward's own words may say nothing. */
-const previewOf = ({body, quoted}: Email): string => [body, quoted].filter(Boolean).join('\n\n').slice(0, PREVIEW_CHARS);
+const previewOf = ({
+                       body,
+                       quoted
+                   }: Email): string => [body, quoted].filter(Boolean).join('\n\n').slice(0, PREVIEW_CHARS);
 
 /** What an envelope is built from: an email out of the bridge, or an envelope's own fields again. */
 type ListedEmail = Omit<Email, 'body' | 'quoted'>;
@@ -236,7 +234,7 @@ export async function readInbox(
     limit: number,
 ): Promise<EmailEnvelope[]> {
     const emails = await call(`Read ${account}${folder ? `\\${folder}` : ' Inbox'}`, account, (b) =>
-        b.listEmails(account, {folder: folder || undefined, daysBack: lookbackDays, limit, previewChars: PREVIEW_CHARS}),
+        b.listEmails(account, {folder: folder || undefined, daysBack: lookbackDays, limit}),
     );
     return emails.map((e) => toEnvelope(account, e, previewOf(e)));
 }
@@ -256,7 +254,7 @@ export async function readScope(scope: MailScope, lookbackDays: number, limit: n
     // the Inbox, so the search is narrowed by name and made exact below.
     const names = [...new Set(scope.folders.map((f) => f.slice(f.lastIndexOf('\\') + 1) || 'Inbox'))];
     const matches = await call(`Read ${account} ${folderLabel(scope)}`, account, (b) =>
-        b.searchInboxByFilter(account, {daysBack: lookbackDays, includeBody: false, includeFolders: names}),
+        b.searchInbox(account, {daysBack: lookbackDays, includeBody: false, includeFolders: names}),
     );
     return matches
         .filter((m) => {
@@ -400,7 +398,7 @@ export async function refind(email: EmailEnvelope): Promise<EmailEnvelope> {
 
 /** One email read whole: the sender's own text in `body`, and the thread quoted below it in `quoted`. */
 export async function readBody(ref: EmailRef): Promise<Email> {
-    return call(`Read a body in ${ref.account}`, ref.account, (b) => b.readEmailBody(ref));
+    return call(`Read a body in ${ref.account}`, ref.account, (b) => b.readEmail(ref));
 }
 
 export async function saveAttachments(
