@@ -9,7 +9,7 @@ import type {
     SendEmailParams,
     SendEmailResult,
 } from '@dawnlit/outlook-bridge';
-import { folderLabel, type MailScope, movePath, readsFolder, soleFolder } from '@shared/flow';
+import { folderLabel, type MailScope, movePath, soleFolder } from '@shared/flow';
 import type { EmailEnvelope, EmailRef } from '@shared/trace';
 import type { InboxFolderOption, MailboxFolderOption, OutlookDrag } from '@shared/ipc';
 import { errorMessage } from '@shared/util';
@@ -160,18 +160,16 @@ export async function getSignatures(account = ''): Promise<string[]> {
 
 /** The Inbox and every folder below it, depth-first: a trigger can watch a folder at any depth. */
 export async function listFolders(account: string): Promise<InboxFolderOption[]> {
-    const folders = await call(`List folders in ${account}`, account, (b) => b.listFolders(account));
-    const options: InboxFolderOption[] = [{folderPath: '', relativePath: '', name: 'Inbox', depth: 0, itemCount: 0}];
-    for (const f of folders) {
-        options.push({
-            folderPath: f.folderPath,
-            relativePath: underInbox(f.folderPath) ?? f.name,
-            name: f.name,
-            depth: f.depth,
-            itemCount: f.itemCount,
-        });
-    }
-    return options;
+    const folders = await call(`List folders in ${account}`, account, (b) => b.listFolders(account, {inboxOnly: true}));
+    const [inbox] = folders;
+    if (!inbox) return [];
+    return folders.map((f) => ({
+        folderPath: f.folderPath,
+        relativePath: f.folderPath.slice(inbox.folderPath.length + 1),
+        name: f.name,
+        depth: f.depth - 1,
+        itemCount: f.itemCount,
+    }));
 }
 
 /**
@@ -180,21 +178,8 @@ export async function listFolders(account: string): Promise<InboxFolderOption[]>
  * folder beside the Inbox.
  */
 export async function listMailboxFolders(account: string): Promise<MailboxFolderOption[]> {
-    const folders = await call(`List every folder in ${account}`, account, (b) =>
-        b.listFolders(account, {from: 'mailbox'}),
-    );
+    const folders = await call(`List every folder in ${account}`, account, (b) => b.listFolders(account));
     return folders.map((f) => ({path: movePath(f.folderPath), name: f.name, depth: f.depth, itemCount: f.itemCount}));
-}
-
-/**
- * A full Outlook path (`\\team@example.com\Inbox\Clients`) relative to the
- * Inbox, as a trigger stores it: '' for the Inbox, null outside it.
- */
-function underInbox(folderPath: string): string | null {
-    const lower = folderPath.toLowerCase();
-    const at = lower.indexOf('\\inbox\\');
-    if (at >= 0) return folderPath.slice(at + '\\inbox\\'.length);
-    return lower.endsWith('\\inbox') ? '' : null;
 }
 
 /** How much of an email's text its envelope carries. */
@@ -250,19 +235,12 @@ export async function readScope(scope: MailScope, lookbackDays: number, limit: n
     if (sole !== null) return readInbox(account, sole, lookbackDays, limit);
     if (scope.folders.length === 0) throw new Error(`No folder of ${account} is ticked, so there is nothing to read.`);
 
-    // The bridge knows a folder by its name or its full path, not its path under
-    // the Inbox, so the search is narrowed by name and made exact below.
-    const names = [...new Set(scope.folders.map((f) => f.slice(f.lastIndexOf('\\') + 1) || 'Inbox'))];
+    // Each from the Inbox down, so that an `Inbox\Drafts` is not taken for Drafts itself.
+    const includeFolders = scope.folders.map((f) => (f ? `Inbox\\${f}` : 'Inbox'));
     const matches = await call(`Read ${account} ${folderLabel(scope)}`, account, (b) =>
-        b.searchInbox(account, {daysBack: lookbackDays, includeBody: false, includeFolders: names}),
+        b.searchInbox(account, {daysBack: lookbackDays, includeBody: false, includeFolders}),
     );
-    return matches
-        .filter((m) => {
-            const at = underInbox(m.folderPath);
-            return at !== null && readsFolder(scope, at);
-        })
-        .slice(0, limit)
-        .map((m) => toEnvelope(account, m, ''));
+    return matches.slice(0, limit).map((m) => toEnvelope(account, m, ''));
 }
 
 /** Letters and digits only, lower-cased: what survives of a subject in a file name or a column of text. */
@@ -347,11 +325,10 @@ async function inMailbox(account: string, selected: Email): Promise<EmailEnvelop
     // A profile can open a mailbox under a display name rather than its address,
     // so a path naming another mailbox is checked by a search before it is refused.
     const found = await call(`Find the selected email in ${account}`, account, (b) =>
-        b.locateEmail({
+        b.locateEmail(account, {
             subject: selected.subject,
             sender: selected.senderEmail,
             receivedTime: selected.receivedTime,
-            emailAccount: account,
         }),
     );
     if (!found) {
@@ -380,12 +357,10 @@ export async function refind(email: EmailEnvelope): Promise<EmailEnvelope> {
     }
 
     const found = await call(`Find "${email.subject}" again in ${ref.account}`, ref.account, (b) =>
-        b.locateEmail({
+        b.locateEmail(ref.account, {
             subject: email.subject,
             sender: email.senderEmail,
             receivedTime: email.receivedTime,
-            emailAccount: ref.account,
-            folderPath: ref.folderPath,
         }),
     );
     if (!found) {

@@ -880,9 +880,7 @@ async function runCreateEmail(ctx: NodeContext, config: CreateEmailConfig): Prom
 
     const signature = config.signature.trim();
     const content = {
-        templateSubject: template,
-        ...(section ? {templateSection: section} : {}),
-        ...(Object.keys(drafting.placeholders).length > 0 ? {templatePlaceholders: drafting.placeholders} : {}),
+        template: {subject: template, ...(section ? {section} : {}), placeholders: drafting.placeholders},
         ...(signature ? {signatureName: signature} : {}),
     };
     let result: { to: string; subject: string; draftEntryId: string; detail: string };
