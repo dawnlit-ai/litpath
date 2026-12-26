@@ -4,7 +4,8 @@ A flow watches, drafts from and files into mailboxes by their address. LitPath r
 **Settings → Mailboxes** says which:
 
 - **Outlook** — every mailbox of the Outlook client on this computer, driven over COM on Windows and AppleScript on a Mac.
-  Switch it off on a computer without Outlook, and LitPath never asks for it.
+  Switch it off on a computer without Outlook, and LitPath never asks for it. Linux has no Outlook, so there it is always
+  off.
 - **Gmail** — each mailbox you sign in to with Google, reached through Google's API. It needs no Outlook. When Outlook has
   the same mailbox, LitPath uses Google for it.
 

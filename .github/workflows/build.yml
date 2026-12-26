@@ -35,6 +35,8 @@ env:
 jobs:
   build:
     name: ${{ matrix.rid }}
+    # A Linux build that fails is left out of the release, rather than taking Windows and Mac with it.
+    continue-on-error: ${{ startsWith(matrix.rid, 'linux-') }}
     strategy:
       # One platform failing still shows how the others fare; the release is discarded either way.
       fail-fast: false
@@ -46,6 +48,8 @@ jobs:
           - { os: macos-latest, rid: osx-arm64 }
           # GitHub's last Intel runner, kept until August 2027.
           - { os: macos-15-intel, rid: osx-x64 }
+          - { os: ubuntu-latest, rid: linux-x64 }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -76,6 +80,8 @@ jobs:
         run: |
           # npm 12 is what honours package.json's allowScripts.
           npm install -g npm@12
+          # On Linux vpk takes mksquashfs, for the AppImage, and zstd, for the delta, from the system.
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y squashfs-tools zstd; fi
           dotnet tool install vpk --version "$VPK_VERSION" --tool-path "$RUNNER_TEMP/vpk"
           ext=; [ "$RUNNER_OS" = Windows ] && ext=.exe
           echo "VPK=$RUNNER_TEMP/vpk/vpk$ext" >> "$GITHUB_ENV"

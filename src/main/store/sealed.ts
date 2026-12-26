@@ -1,18 +1,22 @@
 import { safeStorage } from 'electron';
 
+/** How Chromium marks what it seals on Linux when it has no keyring to ask, and uses a key written into itself. */
+const NO_KEYRING = 'v10';
+
 /**
  * A value sealed with the key the system keeps for LitPath — the Keychain on
  * macOS, DPAPI on Windows — as base64, for a file that should never hold it in
  * the clear. `otherwise` says what to do instead where there is no such key.
  */
 export async function seal(value: string, otherwise: string): Promise<string> {
-    // Linux without a keyring falls back to a key written into Chromium itself,
-    // which keeps nothing from anyone who can read the file.
-    const weak = process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text';
-    if (weak || !(await safeStorage.isAsyncEncryptionAvailable())) {
+    const sealed = (await safeStorage.isAsyncEncryptionAvailable()) ? await safeStorage.encryptStringAsync(value) : null;
+    // Chromium's own key keeps nothing from anyone who can read the file. Only the mark tells
+    // that it was used: a desktop with a keyring can have it switched off, or left locked.
+    const weak = process.platform === 'linux' && sealed?.toString('latin1', 0, 3) === NO_KEYRING;
+    if (!sealed || weak) {
         throw new Error(`This computer has no keychain LitPath can keep a secret in. ${otherwise}`);
     }
-    return (await safeStorage.encryptStringAsync(value)).toString('base64');
+    return sealed.toString('base64');
 }
 
 /**

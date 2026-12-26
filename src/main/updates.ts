@@ -1,5 +1,6 @@
 import { app, dialog } from 'electron';
-import { GithubSource, type UpdateInfo, UpdateManager, type UpdateSource } from 'velopack';
+import type * as Velopack from 'velopack';
+import type { UpdateInfo, UpdateManager, UpdateSource } from 'velopack';
 import type { UpdateChannel, UpdateStatus } from '@shared/settings';
 import { errorMessage } from '@shared/util';
 import { getSettings } from './store/settingsStore';
@@ -21,6 +22,27 @@ const CHECK_EVERY_MS = 4 * 3_600_000;
  */
 const FEED_FLAG = '--update-feed=';
 
+/** Why Velopack did not load, where LitPath goes on without it. */
+let loadError = '';
+
+/**
+ * Velopack, which updates this copy, or null where it does not load. Only Linux goes
+ * on without it: its add-on there needs glibc 2.39, newer than some distributions
+ * still in use have, and a copy that cannot update itself beats one that cannot start.
+ */
+export const velopack = ((): typeof Velopack | null => {
+    try {
+        return require('velopack') as typeof Velopack;
+    } catch (e) {
+        if (process.platform !== 'linux') throw e;
+        loadError = errorMessage(e);
+        return null;
+    }
+})();
+
+/** How Velopack names the systems there are releases for. */
+const RELEASED: Partial<Record<NodeJS.Platform, string>> = {win32: 'win', darwin: 'osx', linux: 'linux'};
+
 /**
  * The Stable channel for what this build runs on, as scripts/dist.mts names it; each channel's feed is published
  * under its name. `-litpath` keeps it apart from Patchbay's plain `<os>-<arch>`: Patchbay installs still read this
@@ -28,11 +50,13 @@ const FEED_FLAG = '--update-feed=';
  * whichever app packed it.
  */
 function platformChannel(): string | null {
-    const os = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : null;
+    const os = RELEASED[process.platform];
     return os && (process.arch === 'x64' || process.arch === 'arm64') ? `${os}-${process.arch}-litpath` : null;
 }
 
+/** Asked only where `Updates.unavailable` finds Velopack loaded. */
 function manager(channel: UpdateChannel): UpdateManager {
+    const {GithubSource, UpdateManager} = velopack!;
     const feed = process.argv.find((arg) => arg.startsWith(FEED_FLAG))?.slice(FEED_FLAG.length);
     const source: UpdateSource = feed ?? new GithubSource(REPO_URL, undefined, channel === 'nightly');
     return new UpdateManager(source, {
@@ -77,11 +101,16 @@ export class Updates {
     private static unavailable(channel: UpdateChannel): string | null {
         if (!app.isPackaged) return 'This copy runs from source. Releases update themselves; this one updates with git.';
         if (!platformChannel()) return 'There are no releases for this platform.';
+        if (!velopack) {
+            return 'The updater does not run on this Linux, most likely because its glibc is older than 2.39. Download new versions yourself.';
+        }
         try {
             manager(channel);
             return null;
         } catch {
-            return 'This copy was not unpacked from a release zip, so it cannot update itself.';
+            return process.platform === 'linux'
+                ? 'This copy was not started from a release AppImage, so it cannot update itself.'
+                : 'This copy was not unpacked from a release zip, so it cannot update itself.';
         }
     }
 
@@ -91,6 +120,7 @@ export class Updates {
 
     /** Checks soon after launch, then every few hours. */
     start(): void {
+        if (loadError) log.warn('app', 'The updater could not be loaded, so this copy cannot update itself', {detail: loadError});
         if (this.current.state === 'unavailable') return;
         setTimeout(() => void this.check(), FIRST_CHECK_MS).unref();
         setInterval(() => void this.check(), CHECK_EVERY_MS).unref();
@@ -118,8 +148,10 @@ export class Updates {
     restart(): void {
         if (!this.pending) throw new Error('No update is waiting. Check for one first.');
         if (this.host.busy()) throw new Error('A run is under way. Restart once it has finished, or cancel it first.');
-        // Carried across, so a copy started on a test folder of its own comes back to it.
-        const keep = process.argv.slice(1).filter((arg) => arg.startsWith('--user-data-dir='));
+        // Carried across, so a copy started on a test folder of its own comes back to it,
+        // and one that Linux only lets start without Chromium's sandbox starts again.
+        const keep = process.argv.slice(1).filter((arg) =>
+            arg.startsWith('--user-data-dir=') || (process.platform === 'linux' && arg === '--no-sandbox'));
         this.pending.updates.waitExitThenApplyUpdate(this.pending.info, false, true, keep);
         log.info('app', `Restarting into LitPath ${this.pending.info.TargetFullRelease.Version}`);
         app.quit();

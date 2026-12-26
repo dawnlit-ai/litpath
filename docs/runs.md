@@ -105,3 +105,6 @@ Closing LitPath's last window leaves it in the system tray (the menu bar on a Ma
 runs. On Windows, so does minimising it. The dot on its icon is green while flows are watched, and amber while a run is
 under way. Click the icon to open LitPath again, or quit from its menu. **Settings → System tray** (**Menu bar** on a
 Mac) switches either off.
+
+On Linux it starts switched off, so closing the last window quits LitPath: not every desktop shows tray icons, and GNOME
+needs its AppIndicator extension for them. Switch it on once you know yours does.

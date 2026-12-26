@@ -1,16 +1,19 @@
 import { app, Menu, nativeImage } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { VelopackApp } from 'velopack';
 import { getAgentControl, getTray, getUpdates, getWatcher, registerIpc } from './ipc';
 import { showAll, showWelcome } from './windows';
 import { currentWorkspace, dataRoot } from './paths';
 import { log } from './log';
-import { offerApplicationsFolder } from './updates';
+import { offerApplicationsFolder, velopack } from './updates';
 
 // Before anything else: Velopack starts the app with its own arguments around an
 // install or update, and expects it to do its part and exit.
-VelopackApp.build().run();
+const velopackApp = velopack?.VelopackApp.build();
+// It passes the app's arguments on when it restarts into a waiting update. On Linux it cannot
+// read them for itself, as Chromium has written over them by now, so it is given them.
+if (process.platform === 'linux') velopackApp?.setArgs(process.argv.slice(1));
+velopackApp?.run();
 
 // One LitPath at a time: two would watch the same mailboxes, and draft and send
 // from the same email twice. Opened again — easily done while it sits in the

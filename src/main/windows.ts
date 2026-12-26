@@ -56,9 +56,12 @@ interface Frame {
     maximizable?: boolean;
 }
 
-/** In development on Windows and Linux, give windows LitPath's icon; packaged builds inherit it from the executable. */
-function devWindowIcon(): string | undefined {
-    if (app.isPackaged || process.platform === 'darwin') return undefined;
+/**
+ * LitPath's icon, for windows that would not have it: in development on Windows and Linux, and in any Linux
+ * build. Other packaged builds inherit it from the executable, which on Linux holds none.
+ */
+function windowIcon(): string | undefined {
+    if (process.platform === 'darwin' || (app.isPackaged && process.platform !== 'linux')) return undefined;
     const icon = join(app.getAppPath(), 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
     return existsSync(icon) ? icon : undefined;
 }
@@ -66,7 +69,7 @@ function devWindowIcon(): string | undefined {
 function make(frame: Frame): BrowserWindow {
     const win = new BrowserWindow({
         ...frame,
-        icon: devWindowIcon(),
+        icon: windowIcon(),
         // Matches the light theme's --bg, so launching does not flash a dark frame
         // before the renderer paints.
         backgroundColor: '#f4f6f9',

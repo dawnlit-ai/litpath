@@ -59,6 +59,7 @@ interface Props {
 type Page = 'agents' | 'mailboxes' | 'runs' | 'folders' | 'agent' | 'appearance' | 'tray' | 'updates' | 'developer';
 
 const ON_MAC = window.navigator.userAgent.includes('Mac');
+const ON_LINUX = window.navigator.userAgent.includes('Linux');
 
 /** Where LitPath's icon sits on this computer: the system tray, or a Mac's menu bar. */
 const TRAY = trayPlace(ON_MAC);
@@ -667,8 +668,12 @@ function MailboxesPage({outlook, onOutlook}: { outlook: boolean; onOutlook(on: b
             <div className="set-group">
                 <Row
                     label="Outlook"
-                    description="The mailboxes of the Outlook client on this computer. Switch it off where there is no Outlook, and LitPath never asks for it."
-                    control={<Switch on={outlook} label="Outlook" onChange={onOutlook}/>}
+                    description={
+                        ON_LINUX
+                            ? 'There is no Outlook on Linux for LitPath to use. Sign in to Gmail mailboxes below.'
+                            : 'The mailboxes of the Outlook client on this computer. Switch it off where there is no Outlook, and LitPath never asks for it.'
+                    }
+                    control={<Switch on={outlook} label="Outlook" disabled={ON_LINUX} onChange={onOutlook}/>}
                 />
             </div>
 
@@ -1698,8 +1703,10 @@ export function SettingsPanel({
                                     The icon's dot says what LitPath is doing: none while no flow is watched, green
                                     while one is, and amber while a run is under way, waiting or under review.
                                     Quitting from its menu asks first while runs are in hand.
-                                    {!ON_MAC &&
-                                        ' Windows tucks a new icon behind the arrow at the end of the taskbar; drag it from there onto the taskbar to keep it in sight.'}{' '}
+                                    {!ON_MAC && !ON_LINUX &&
+                                        ' Windows tucks a new icon behind the arrow at the end of the taskbar; drag it from there onto the taskbar to keep it in sight.'}
+                                    {ON_LINUX &&
+                                        ' Not every Linux desktop shows tray icons: GNOME needs its AppIndicator extension for them.'}{' '}
                                     Opening LitPath again while it runs brings its windows back, rather than starting
                                     a second copy that would watch the same mailboxes twice.
                                 </p>

@@ -315,7 +315,10 @@ export interface Settings {
      * first one's. One switched off is passed over by every step.
      */
     agents: AgentSetting[];
-    /** Whether Outlook on this computer is asked for mail. Off, only the Gmail mailboxes signed in to are there. */
+    /**
+     * Whether Outlook on this computer is asked for mail. Off, as it always is on Linux,
+     * only the Gmail mailboxes signed in to are there.
+     */
     outlookEnabled: boolean;
     /** Master switch: when false the poller never starts, whatever a flow says. */
     pollingEnabled: boolean;
@@ -360,7 +363,8 @@ export interface Settings {
      * Puts LitPath's icon in the system tray (the menu bar on a Mac) while it runs,
      * and keeps it running there once its last window closes: still watching the
      * flows switched on and finishing the runs under way, until the icon's menu
-     * quits it. Off, closing the last window stops every flow, and on Windows quits.
+     * quits it. Off, as it starts out on Linux, closing the last window stops every
+     * flow, and quits anywhere but on a Mac.
      */
     runInTray: boolean;
     /**

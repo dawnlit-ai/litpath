@@ -5,6 +5,8 @@ import { isJevModel, type ModelChoice } from '@shared/flow';
 import { agentsInOrder, defaultSettings, foldersOf, type Settings, windowSizesOf } from '@shared/settings';
 import { isObject } from '@shared/util';
 
+const ON_LINUX = process.platform === 'linux';
+
 let cached: Settings | null = null;
 
 /** Only the keys a Settings has: anything else in the file is ignored, and not written back. */
@@ -50,12 +52,15 @@ function normalized(stored: Partial<Settings>): Settings {
         agents: agentsInOrder(stored.agents),
         folders: foldersOf(stored.folders),
         fallbacks: fallbacksOf(stored.fallbacks),
-        outlookEnabled: stored.outlookEnabled !== false,
+        // Linux has no Outlook to ask, whatever a file says.
+        outlookEnabled: !ON_LINUX && stored.outlookEnabled !== false,
         devToolsEnabled: stored.devToolsEnabled === true,
         monitorModel: monitorModelOf(stored.monitorModel),
         windowSizes: windowSizesOf(stored.windowSizes),
         canvasMaximized: stored.canvasMaximized === true,
-        runInTray: stored.runInTray !== false,
+        // Some Linux desktops show no tray icons, and LitPath would go on running out of
+        // sight: there it waits to be switched on.
+        runInTray: ON_LINUX ? stored.runInTray === true : stored.runInTray !== false,
         minimizeToTray: stored.minimizeToTray !== false,
     };
 }

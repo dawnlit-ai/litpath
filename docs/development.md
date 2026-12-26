@@ -21,9 +21,9 @@ npm start
 A copy run from source does not update itself.
 
 Only one LitPath runs on a data folder at a time, and a copy run from source shares `%APPDATA%\LitPath` (on a Mac,
-`~/Library/Application Support/LitPath`) with a downloaded one. While that one is running — in the system tray, say —
-`npm start` brings its windows back and exits, saying so. Quit it from its tray icon first, or start this copy on a
-folder of its own:
+`~/Library/Application Support/LitPath`; on Linux, `~/.config/LitPath`) with a downloaded one. While that one is
+running — in the system tray, say — `npm start` brings its windows back and exits, saying so. Quit it from its tray icon
+first, or start this copy on a folder of its own:
 
 ```bash
 npx electron-forge start -- --user-data-dir=<a folder>
@@ -39,9 +39,10 @@ npm run dist
 ```
 
 `dist` packages the app and hands it to [Velopack](https://velopack.io), which writes the portable zip, and the packages
-installed copies update themselves from, into `out/releases`. `vpk` needs the .NET SDK, and stays at the version of the
-`velopack` package in `package.json`. A version with `-nightly` in it is packed for the nightly channel. On a Mac, set
-`LITPATH_SIGN_IDENTITY` to a code-signing certificate's name, or a copy downloaded anywhere else is refused as damaged.
+installed copies update themselves from, into `out/releases`. On Linux it writes an AppImage in place of the zip, and
+needs `squashfs-tools` and `zstd` to. `vpk` needs the .NET SDK, and stays at the version of the `velopack` package in
+`package.json`. A version with `-nightly` in it is packed for the nightly channel. On a Mac, set `LITPATH_SIGN_IDENTITY`
+to a code-signing certificate's name, or a copy downloaded anywhere else is refused as damaged.
 
 To build for the other architecture — Windows on Arm from an Intel or AMD PC, say — package for it and pack that:
 

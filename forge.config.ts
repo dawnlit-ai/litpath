@@ -21,6 +21,8 @@ const SHIPPED: Record<string, string[] | null> = {
 /** Whether a path in the project, written `/a/b`, goes in the package. */
 function packaged(file: string): boolean {
     if (file === '' || file === '/package.json' || file.startsWith('/.vite')) return true;
+    // A Linux executable holds no icon, so its windows are given this one (src/main/windows.ts).
+    if (process.platform === 'linux' && (file === '/assets' || file === '/assets/icon.png')) return true;
     return Object.entries(SHIPPED).some(([name, parts]) => {
         const root = `/node_modules/${name}`;
         if (`${root}/`.startsWith(`${file}/`)) return true;
@@ -48,8 +50,8 @@ const config: ForgeConfig = {
             NSAppleEventsUsageDescription: 'LitPath reads, files and drafts your mail by driving Outlook.',
         },
     },
-    // None: `npm run dist` hands the packaged app to Velopack (scripts/dist.mts),
-    // which makes the portable zip and the packages the app updates itself from.
+    // None: `npm run dist` hands the packaged app to Velopack (scripts/dist.mts), which makes
+    // the portable zip, or on Linux the AppImage, and the packages the app updates itself from.
     makers: [],
     plugins: [
         new VitePlugin({

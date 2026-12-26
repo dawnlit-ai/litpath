@@ -39,21 +39,24 @@ switch its sending on, and never in a test run.
 
 ## Download
 
-Get the newest version from **[dawnlit.com/download](https://dawnlit.com/download)**. The same zips are on the
+Get the newest version from **[dawnlit.com/download](https://dawnlit.com/download)**. The same files are on the
 [releases page](https://github.com/dawnlit-ai/litpath/releases): take the one ending in `Portable.zip` for `win-x64`,
-`win-arm64`, `osx-arm64` (Apple silicon) or `osx-x64` (Intel Mac). There is no installer.
+`win-arm64`, `osx-arm64` (Apple silicon) or `osx-x64` (Intel Mac), or in `.AppImage` for `linux-x64` or `linux-arm64`.
+There is no installer.
 
 - **Windows.** Unzip it somewhere you can write to, not Program Files, and open `LitPath.exe`. The build isn't signed,
   so the first time, Windows says it *protected your PC*: choose **More info → Run anyway**.
 - **Mac.** Unzip it, move `LitPath.app` into Applications and open it. The first time, macOS says it can't check it for
   malicious software: open **System Settings → Privacy & Security** and click **Open Anyway**.
+- **Linux**, with Gmail only. Make the file executable (`chmod +x`) and open it. On Ubuntu 24.04 and newer it takes
+  [one more step](docs/linux.md#ubuntu-2404-and-newer).
 
 LitPath updates itself. **Settings → Updates** switches between **Stable** releases and **Nightly** builds.
 
 ## What you need
 
 - **A mailbox.** Either Outlook on this computer (on a Mac, *legacy* Outlook), with nothing to register, or Gmail, which
-  needs a [Google Cloud client](docs/mailboxes.md#gmail) of your own.
+  needs a [Google Cloud client](docs/mailboxes.md#gmail) of your own. On Linux it has to be Gmail.
 - **An AI agent**, for the nodes that use a model. [Claude Code](https://code.claude.com/docs/en/setup), installed and
   signed in, is all you need. Codex, Antigravity and Jev work too: see [Models and agents](docs/models.md).
 
@@ -67,10 +70,12 @@ LitPath updates itself. **Settings → Updates** switches between **Stable** rel
 6. When that looks right, click **Start watching**. Only email that arrives from then on starts a run.
 
 Closing the window leaves LitPath [running in the background](docs/runs.md#running-in-the-background), in the system
-tray (the menu bar on a Mac). Quitting it stops every flow, and you start each one again yourself the next time.
+tray (the menu bar on a Mac), though on Linux only once you switch that on. Quitting it stops every flow, and you start
+each one again yourself the next time.
 
-Your workspace is yours to keep where you like. Settings, runs and logs are in `%APPDATA%\LitPath\workspace`, or
-`~/Library/Application Support/LitPath/workspace` on a Mac. Updating or deleting the app leaves both alone.
+Your workspace is yours to keep where you like. Settings, runs and logs are in `%APPDATA%\LitPath\workspace`,
+`~/Library/Application Support/LitPath/workspace` on a Mac, or `~/.config/LitPath/workspace` on Linux. Updating or
+deleting the app leaves both alone.
 
 ## Documentation
 
@@ -79,6 +84,7 @@ Your workspace is yours to keep where you like. Settings, runs and logs are in `
 - [Models and agents](docs/models.md): which models can run a node, and what runs cost
 - [Skills and tools](docs/skills.md): what a model is told, and what it may use
 - [Runs and the console](docs/runs.md): what a run records
+- [LitPath on Linux](docs/linux.md): what differs there, and opening it on Ubuntu
 - [Letting an agent drive it](docs/agent-control.md): LitPath's own MCP server
 - [Development](docs/development.md): running from source
 - [Releasing](docs/releasing.md): nightly and stable builds, and signing

@@ -1,7 +1,7 @@
 /**
  * Hands the app `electron-forge package` built for this machine to Velopack, which
- * makes the portable zip people download and the packages installed copies update
- * themselves from, in out/releases.
+ * makes the portable zip people download, or on Linux the AppImage, and the packages
+ * installed copies update themselves from, in out/releases.
  *
  *   node scripts/dist.mts                    pack only
  *   node scripts/dist.mts --publish <tag>    fetch the last release for a delta, pack,
@@ -28,7 +28,8 @@ const root = join(import.meta.dirname, '..');
 const {version} = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version: string };
 const nightly = version.includes('-nightly');
 
-const os = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'osx' : null;
+const RELEASED: Partial<Record<NodeJS.Platform, 'win' | 'osx' | 'linux'>> = {win32: 'win', darwin: 'osx', linux: 'linux'};
+const os = RELEASED[process.platform];
 if (!os) throw new Error(`There are no LitPath releases for ${process.platform}.`);
 const archAt = process.argv.indexOf('--arch');
 const arch = archAt >= 0 ? process.argv[archAt + 1] : process.arch;
@@ -39,9 +40,9 @@ const rid = `${os}-${arch}`;
 const channel = nightly ? `${rid}-litpath-nightly` : `${rid}-litpath`;
 
 const packDir =
-    os === 'win'
-        ? join(root, 'out', `LitPath-win32-${arch}`)
-        : join(root, 'out', `LitPath-darwin-${arch}`, 'LitPath.app');
+    os === 'osx'
+        ? join(root, 'out', `LitPath-darwin-${arch}`, 'LitPath.app')
+        : join(root, 'out', `LitPath-${process.platform}-${arch}`);
 if (!existsSync(packDir)) throw new Error(`Nothing at ${packDir}. Run electron-forge package --arch=${arch} first.`);
 const releases = join(root, 'out', 'releases');
 
@@ -96,8 +97,8 @@ vpk([
     '--mainExe', os === 'win' ? 'LitPath.exe' : 'LitPath',
     '--runtime', rid,
     '--channel', channel,
-    // Portable only: unzip and run, no installer.
-    '--noInst',
+    // Portable only: unzip and run, no installer. An AppImage is that already, and takes an icon.
+    ...(os === 'linux' ? ['--icon', join(root, 'assets', 'icon.png')] : ['--noInst']),
     '--outputDir', releases,
     ...signing,
 ]);
